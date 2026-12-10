@@ -3,6 +3,7 @@ Text Chunking module.
 Splits cleaned document text into smaller overlapping chunks for embedding and retrieval.
 """
 
+import re
 from typing import Dict, List
 import pandas as pd
 
@@ -16,27 +17,50 @@ def chunk_text(
     chunk_overlap: int = CHUNK_OVERLAP,
 ) -> List[str]:
     """
-    Split `text` into overlapping word-based chunks.
+    Split `text` into overlapping chunks without cutting sentences in half.
 
     Example:
-        If chunk_size=200 and chunk_overlap=40, each chunk has up to 200 words
-        and the next chunk starts 160 words after the previous one.
+        If chunk_size=200 and chunk_overlap=40, each chunk collects complete sentences
+        up to ~200 words, and keeps ~40 words of trailing sentences for the next chunk.
     """
     cleaned = clean_text(text)
     if not cleaned:
         return []
 
-    words = cleaned.split()
-    if len(words) <= chunk_size:
+    if len(cleaned.split()) <= chunk_size:
         return [cleaned]
 
-    chunks = []
-    step = max(1, chunk_size - chunk_overlap)
-    for start in range(0, len(words), step):
-        chunk_words = words[start : start + chunk_size]
-        chunks.append(" ".join(chunk_words))
-        if start + chunk_size >= len(words):
-            break
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", cleaned) if s.strip()]
+
+    chunks: List[str] = []
+    current_sentences: List[str] = []
+    current_words = 0
+
+    for sentence in sentences:
+        sentence_words = len(sentence.split())
+
+        # If adding this sentence exceeds chunk_size, save the current chunk first
+        if current_sentences and current_words + sentence_words > chunk_size:
+            chunks.append("\n".join(current_sentences))
+
+            # Keep trailing sentences up to chunk_overlap words for context continuity
+            overlap_sentences: List[str] = []
+            overlap_words = 0
+            for prev in reversed(current_sentences):
+                prev_len = len(prev.split())
+                if overlap_words + prev_len > chunk_overlap and overlap_sentences:
+                    break
+                overlap_sentences.insert(0, prev)
+                overlap_words += prev_len
+
+            current_sentences = overlap_sentences
+            current_words = overlap_words
+
+        current_sentences.append(sentence)
+        current_words += sentence_words
+
+    if current_sentences:
+        chunks.append("\n".join(current_sentences))
 
     return chunks
 

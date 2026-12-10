@@ -9,20 +9,33 @@ from typing import Dict, List
 
 from app.config import MIN_SIMILARITY_SCORE, TOP_K
 from app.retrieval.embeddings import generate_embeddings
+from app.retrieval.reranker import has_word_match, normalize_words
 from app.retrieval.vector_store import VectorStore
 
 
-def _select_diverse_chunks(matches: List[tuple], top_k: int, min_score: float) -> List[Dict]:
+def _select_diverse_chunks(
+    matches: List[tuple],
+    top_k: int,
+    min_score: float,
+    query: str = "",
+) -> List[Dict]:
     """
     Pick relevant chunks using round-robin across different source files.
-    At least one chunk must meet `min_score` (confirming the question is in-scope).
-    Once confirmed, other documents that meet `secondary_score` are also included
-    so general questions cover all relevant documents.
+    Accepts results if top score >= `min_score`, OR if a chunk meets `secondary_score`
+    and matches at least one query keyword (handles casual/first-person phrasing).
     """
-    if not matches or matches[0][1] < min_score:
+    if not matches:
         return []
 
     secondary_score = min_score * 0.65
+    query_words = normalize_words(query)
+    in_scope = matches[0][1] >= min_score or any(
+        score >= secondary_score and any(has_word_match(w, normalize_words(c["text"])) for w in query_words)
+        for c, score in matches
+    )
+    if not in_scope:
+        return []
+
     by_source: Dict[str, List[Dict]] = defaultdict(list)
 
     for chunk, score in matches:
@@ -36,9 +49,6 @@ def _select_diverse_chunks(matches: List[tuple], top_k: int, min_score: float) -
                     "score": round(score, 4),
                 }
             )
-
-    if not by_source:
-        return []
 
     # Sort sources by their highest-scoring chunk first
     ordered_sources = sorted(
@@ -89,4 +99,4 @@ def retrieve_relevant_chunks(
         return []
 
     matches = vector_store.search(query_vector, top_k=total_chunks)
-    return _select_diverse_chunks(matches, top_k=top_k, min_score=min_score)
+    return _select_diverse_chunks(matches, top_k=top_k, min_score=min_score, query=query)

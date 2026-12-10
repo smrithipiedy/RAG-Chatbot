@@ -1,14 +1,13 @@
 """
-Pytest suite for the Document Retrieval RAG Chatbot.
-Tests ingestion, chunking, vector retrieval, strict no-outside-knowledge guardrails,
-SQLite persistence, and FastAPI routes.
+Pytest suite for the Phase 1 Document Retrieval Chatbot (No LLM).
+Tests ingestion, chunking, vector retrieval, strict out-of-scope refusal,
+extractive answers, typo correction, multi-document retrieval, SQLite persistence,
+and FastAPI routes.
 """
 
 from pathlib import Path
-from unittest.mock import patch
 from fastapi.testclient import TestClient
 
-from app.chatbot.prompt_builder import build_prompt
 from app.chatbot.query_processor import build_vocabulary, process_query
 from app.chatbot.response_generator import (
     NO_CONTEXT_MESSAGE,
@@ -36,10 +35,10 @@ def test_clean_and_chunk_text():
     assert "   " not in cleaned
     assert "\t" not in cleaned
 
-    words_text = " ".join(f"word{i}" for i in range(50))
+    words_text = ". ".join(f"This is sentence number {i} in the test document" for i in range(6)) + "."
     chunks = chunk_text(words_text, chunk_size=20, chunk_overlap=5)
-    assert len(chunks) == 3
-    assert chunks[0].startswith("word0")
+    assert len(chunks) >= 2
+    assert chunks[0].startswith("This is sentence number 0")
 
 
 def test_load_documents_and_build_chunks(tmp_path: Path):
@@ -79,7 +78,7 @@ def test_sqlite_database_roundtrip(tmp_path: Path):
 
 
 def test_strict_out_of_scope_refusal(tmp_path: Path):
-    """Unrelated questions must be refused without calling the LLM."""
+    """Unrelated questions must be refused with NO_CONTEXT_MESSAGE."""
     chunks = [
         {
             "chunk_id": "policy.txt::chunk_0",
@@ -95,25 +94,23 @@ def test_strict_out_of_scope_refusal(tmp_path: Path):
     )
     store.build_and_save(chunks, embeddings)
 
-    with patch("app.chatbot.response_generator.generate_answer") as mock_llm:
-        result = answer_question(
-            "Who won the 2022 FIFA World Cup?",
-            vector_store=store,
-            min_score=0.35,
-            save_history=False,
-        )
-        mock_llm.assert_not_called()
-        assert result["answer"] == NO_CONTEXT_MESSAGE
-        assert result["sources"] == []
+    result = answer_question(
+        "Who won the 2022 FIFA World Cup?",
+        vector_store=store,
+        min_score=0.35,
+        save_history=False,
+    )
+    assert result["answer"] == NO_CONTEXT_MESSAGE
+    assert result["sources"] == []
 
 
-def test_in_scope_question_returns_answer_and_citations(tmp_path: Path):
+def test_in_scope_question_returns_extractive_answer_and_citations(tmp_path: Path):
     chunks = [
         {
             "chunk_id": "policy.txt::chunk_0",
             "source": "policy.txt",
             "chunk_index": 0,
-            "text": "Employees must submit leave requests through the HR portal.",
+            "text": "Office hours start at 9 AM. Employees must submit leave requests through the HR portal.",
         }
     ]
     embeddings = generate_embeddings([c["text"] for c in chunks])
@@ -123,29 +120,17 @@ def test_in_scope_question_returns_answer_and_citations(tmp_path: Path):
     )
     store.build_and_save(chunks, embeddings)
 
-    with patch(
-        "app.chatbot.response_generator.generate_answer",
-        return_value="Leave requests must be submitted through the HR portal (policy.txt).",
-    ):
-        result = answer_question(
-            "How do employees submit leave requests?",
-            vector_store=store,
-            min_score=0.25,
-            save_history=False,
-        )
+    result = answer_question(
+        "How do employees submit leave requests?",
+        vector_store=store,
+        min_score=0.25,
+        save_history=False,
+    )
 
     assert "HR portal" in result["answer"]
+    assert "policy.txt" in result["answer"]
     assert len(result["sources"]) == 1
     assert result["sources"][0]["source"] == "policy.txt"
-
-
-def test_prompt_builder_enforces_context_only():
-    prompt = build_prompt(
-        "What is the attendance policy?",
-        [{"source": "company_policy.txt", "chunk_index": 0, "text": "Report to work on time."}],
-    )
-    assert "ONLY using the Context" in prompt
-    assert "company_policy.txt" in prompt
 
 
 def test_fastapi_health_endpoint():
@@ -172,8 +157,8 @@ def test_extract_relevant_excerpt_points_to_exact_sentence():
 
 def test_multi_document_diverse_retrieval(tmp_path: Path):
     """
-    When multiple documents match a general question, retrieval must include
-    chunks from each matching document rather than letting one document take all slots.
+    When multiple documents match a general question, both documents must appear
+    in the extractive answer and source citations.
     """
     chunks = [
         {
@@ -208,21 +193,19 @@ def test_multi_document_diverse_retrieval(tmp_path: Path):
     )
     store.build_and_save(chunks, embeddings)
 
-    with patch(
-        "app.chatbot.response_generator.generate_answer",
-        return_value="Nexora has 150 employees (handbook.txt) and FlyRank AI has 51-200 employees (report.docx).",
-    ):
-        result = answer_question(
-            "How many employees does the company have?",
-            vector_store=store,
-            top_k=3,
-            min_score=0.25,
-            save_history=False,
-        )
+    result = answer_question(
+        "How many employees does the company have?",
+        vector_store=store,
+        top_k=3,
+        min_score=0.25,
+        save_history=False,
+    )
 
     cited_sources = {src["source"] for src in result["sources"]}
     assert "handbook.txt" in cited_sources
     assert "report.docx" in cited_sources
+    assert "150 employees" in result["answer"]
+    assert "51-200 employees" in result["answer"]
 
 
 def test_query_processor_fixes_typos_from_document_vocabulary():
@@ -230,3 +213,35 @@ def test_query_processor_fixes_typos_from_document_vocabulary():
     vocab = build_vocabulary(chunks)
     assert process_query("what is the comapny about", vocabulary=vocab) == "what is the company about"
     assert process_query("who won the fifa world cup", vocabulary=vocab) == "who won the fifa world cup"
+
+
+def test_lost_laptop_ranks_incident_reporting_above_onboarding(tmp_path: Path):
+    chunks = [
+        {
+            "chunk_id": "handbook.pdf::chunk_3",
+            "source": "handbook.pdf",
+            "chunk_index": 3,
+            "text": "Every employee gets a company laptop on the first day. Laptops are refreshed every 4 years.",
+        },
+        {
+            "chunk_id": "handbook.pdf::chunk_4",
+            "source": "handbook.pdf",
+            "chunk_index": 4,
+            "text": "Suspected phishing emails, lost laptops or data leaks must be reported to the IT security team within 1 hour.",
+        },
+    ]
+    embeddings = generate_embeddings([c["text"] for c in chunks])
+    store = VectorStore(
+        index_path=tmp_path / "index.bin",
+        chunks_path=tmp_path / "chunks.pkl",
+    )
+    store.build_and_save(chunks, embeddings)
+
+    result = answer_question(
+        "what if i lose my laptop, what to do",
+        vector_store=store,
+        top_k=3,
+        min_score=0.25,
+        save_history=False,
+    )
+    assert "reported to the IT security team within 1 hour" in result["answer"]

@@ -1,5 +1,5 @@
 """
-Configuration settings for the RAG Chatbot.
+Configuration settings for the Phase 1 Retrieval Chatbot (No-LLM).
 Loads values from the .env file so everything is easy to change in one place.
 """
 
@@ -29,8 +29,3 @@ CHUNK_OVERLAP = int(os.getenv("CHUNK_OVERLAP", "40"))
 # Retrieval settings
 TOP_K = int(os.getenv("TOP_K", "3"))
 MIN_SIMILARITY_SCORE = float(os.getenv("MIN_SIMILARITY_SCORE", "0.25"))
-
-# Groq LLM API settings
-GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
-GROQ_BASE_URL = os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
-GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")

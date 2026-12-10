@@ -86,8 +86,6 @@ def ask_question(payload: QuestionRequest):
     """Answer a question strictly from the indexed documents with source citations."""
     try:
         return answer_question(payload.question, vector_store=vector_store)
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 

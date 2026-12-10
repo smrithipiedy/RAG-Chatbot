@@ -9,10 +9,22 @@ import streamlit as st
 API_URL = "http://127.0.0.1:8000"
 
 st.set_page_config(page_title="Document RAG Chatbot", page_icon="📄", layout="centered")
-st.title("📄 Document Retrieval RAG Chatbot")
-st.caption("Answers strictly from your uploaded PDF, DOCX, and TXT documents.")
+st.title("📄 Document Retrieval Chatbot (Phase 1)")
+st.caption("Extractive retrieval strictly from your PDF, DOCX, and TXT documents (no LLM/API).")
 
-# Sidebar: document management
+
+def show_citations(sources: list) -> None:
+    """Display source citations inside an expandable section."""
+    if not sources:
+        return
+    with st.expander("View Source Citations"):
+        for src in sources:
+            st.markdown(
+                f"**{src['source']}** (chunk {src['chunk_index']}, score: `{src['score']}`)\n\n"
+                f"> {src['excerpt']}"
+            )
+
+
 with st.sidebar:
     st.header("Documents")
     if st.button("🔄 Re-index Documents"):
@@ -40,30 +52,21 @@ with st.sidebar:
     except requests.RequestException:
         st.warning("Start the FastAPI backend first to see indexed documents.")
 
-# Initialize chat history in Streamlit session state
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-# Display previous messages
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
-        if msg.get("sources"):
-            with st.expander("View Source Citations"):
-                for src in msg["sources"]:
-                    st.markdown(
-                        f"**{src['source']}** (chunk {src['chunk_index']}, score: `{src['score']}`)\n\n"
-                        f"> {src['excerpt']}"
-                    )
+        show_citations(msg.get("sources", []))
 
-# Chat input box
 if prompt := st.chat_input("Ask a question about your documents..."):
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
 
     with st.chat_message("assistant"):
-        with st.spinner("Searching documents and generating answer..."):
+        with st.spinner("Searching documents..."):
             try:
                 res = requests.post(f"{API_URL}/ask", json={"question": prompt}, timeout=60)
                 if not res.ok:
@@ -79,13 +82,7 @@ if prompt := st.chat_input("Ask a question about your documents..."):
                 sources = []
 
         st.markdown(answer)
-        if sources:
-            with st.expander("View Source Citations"):
-                for src in sources:
-                    st.markdown(
-                        f"**{src['source']}** (chunk {src['chunk_index']}, score: `{src['score']}`)\n\n"
-                        f"> {src['excerpt']}"
-                    )
+        show_citations(sources)
 
     st.session_state.messages.append(
         {"role": "assistant", "content": answer, "sources": sources}

@@ -1,6 +1,6 @@
-# Document Retrieval RAG Chatbot
+# Document Retrieval Chatbot (Phase 1 — No LLM)
 
-A beginner-friendly **Retrieval-Augmented Generation (RAG)** chatbot built with Python. It answers questions **strictly from your provided documents** (PDF, DOCX, and TXT) with source citations, and refuses to answer questions outside the provided data.
+A beginner-friendly **Retrieval-Augmented (Phase 1)** chatbot built with Python. It retrieves relevant passages **strictly from your provided documents** (PDF, DOCX, and TXT) with source citations, runs **100% locally with no LLM or external API**, and refuses to answer questions outside the provided data.
 
 ## Workflow
 
@@ -11,11 +11,9 @@ A beginner-friendly **Retrieval-Augmented Generation (RAG)** chatbot built with 
 5. **Text Chunking** (`app/ingestion/chunker.py`)
 6. **Embedding Generation** (`app/retrieval/embeddings.py` using Sentence Transformers)
 7. **Vector Database** (`app/retrieval/vector_store.py` using FAISS + SQLite metadata in `app/database/db.py`)
-8. **User Question -> Query Processing** (`app/chatbot/query_processor.py`)
+8. **User Question -> Query Processing** (`app/chatbot/query_processor.py` with typo correction)
 9. **Semantic Retrieval & Reranking** (`app/retrieval/semantic_search.py`, `app/retrieval/reranker.py`)
-10. **Relevant Context -> Strict Prompt** (`app/chatbot/prompt_builder.py`)
-11. **LLM Answer Generation** (`app/chatbot/llm.py` via Groq API)
-12. **Answer + Source Citations** (`app/chatbot/response_generator.py`)
+10. **Extractive Answer + Source Citations** (`app/chatbot/response_generator.py`)
 
 ## Setup
 
@@ -25,28 +23,22 @@ A beginner-friendly **Retrieval-Augmented Generation (RAG)** chatbot built with 
    pip install -r requirements.txt
    ```
 
-2. Add your **Groq API key** to `.env`:
-   ```env
-   GROQ_API_KEY=gsk_...
-   GROQ_MODEL=openai/gpt-oss-20b
-   ```
-
-3. Put your `.pdf`, `.docx`, or `.txt` files inside `data/documents/`.
+2. Put your `.pdf`, `.docx`, or `.txt` files inside `data/documents/`.
 
 ## Run the App
 
 Start the **FastAPI** backend:
 ```powershell
-uvicorn app.main:app --reload
+.\venv\Scripts\uvicorn.exe app.main:app --reload
 ```
 
 In a second terminal, start the **Streamlit** chatbot UI:
 ```powershell
-streamlit run app/streamlit_app.py
+.\venv\Scripts\streamlit.exe run app/streamlit_app.py
 ```
 
 ## Run Tests
 
 ```powershell
-pytest
+.\venv\Scripts\python.exe -m pytest -v
 ```

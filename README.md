@@ -26,7 +26,7 @@ A beginner-friendly, context-aware **Retrieval-Augmented Generation (RAG)** chat
 2. Add your Groq API key to `.env` (copy from `.env.example` if needed):
    ```env
    GROQ_API_KEY=your_groq_api_key_here
-   GROQ_MODEL=llama-3.3-70b-versatile
+   GROQ_MODEL=openai/gpt-oss-120b
    ```
 
 3. Put your `.pdf`, `.docx`, or `.txt` files inside `data/documents/`.

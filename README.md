@@ -1,4 +1,4 @@
-# Document Retrieval RAG Chatbot (Groq LLM)
+# Data Retrieval RAG Chatbot (Groq LLM)
 
 A beginner-friendly, context-aware **Retrieval-Augmented Generation (RAG)** chatbot built with Python. It retrieves relevant passages **strictly from your provided documents** (PDF, DOCX, and TXT), synthesizes clear, well-structured answers using the **Groq API**, remembers recent conversation context for follow-up questions, and refuses to answer questions outside the provided data.
 

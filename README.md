@@ -1,4 +1,4 @@
-# Document Retrieval Chatbot (Phase 1 — No LLM)
+# Data Retrieval Chatbot (Phase 1 — No LLM)
 
 A beginner-friendly **Retrieval-Augmented (Phase 1)** chatbot built with Python. It retrieves relevant passages **strictly from your provided documents** (PDF, DOCX, and TXT) with source citations, runs **100% locally with no LLM or external API**, and refuses to answer questions outside the provided data.
 

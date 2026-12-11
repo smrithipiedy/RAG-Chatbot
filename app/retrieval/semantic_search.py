@@ -29,8 +29,17 @@ def _select_diverse_chunks(
 
     secondary_score = min_score * 0.65
     query_words = normalize_words(query)
-    in_scope = matches[0][1] >= min_score or any(
-        score >= secondary_score and any(has_word_match(w, normalize_words(c["text"])) for w in query_words)
+
+    def _has_enough_keyword_overlap(chunk_text: str) -> bool:
+        if not query_words:
+            return True
+        chunk_words = normalize_words(chunk_text)
+        matched = sum(1 for w in query_words if has_word_match(w, chunk_words))
+        return matched > len(query_words) / 2
+
+    in_scope = any(
+        score >= (min_score if not query_words else secondary_score)
+        and _has_enough_keyword_overlap(c["text"])
         for c, score in matches
     )
     if not in_scope:
@@ -39,7 +48,7 @@ def _select_diverse_chunks(
     by_source: Dict[str, List[Dict]] = defaultdict(list)
 
     for chunk, score in matches:
-        if score >= secondary_score:
+        if score >= secondary_score and _has_enough_keyword_overlap(chunk["text"]):
             by_source[chunk["source"]].append(
                 {
                     "chunk_id": chunk["chunk_id"],
@@ -89,7 +98,7 @@ def retrieve_relevant_chunks(
     if not query.strip():
         return []
 
-    query_vector = generate_embeddings([query])
+    query_vector = generate_embeddings([query], is_query=True)
 
     if vector_store.index is None and not vector_store.load():
         return []

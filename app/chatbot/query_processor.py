@@ -41,9 +41,9 @@ def correct_spelling(question: str, vocabulary: Set[str]) -> str:
     def _replace_word(match: re.Match) -> str:
         word = match.group(0)
         lower = word.lower()
-        if len(lower) < 4 or lower in COMMON_WORDS or lower in vocabulary:
+        if len(lower) < 5 or lower in COMMON_WORDS or lower in vocabulary:
             return word
-        matches = difflib.get_close_matches(lower, vocab_list, n=1, cutoff=0.8)
+        matches = difflib.get_close_matches(lower, vocab_list, n=1, cutoff=0.82)
         return matches[0] if matches else word
 
     return re.sub(r"\b[a-zA-Z]+\b", _replace_word, question)

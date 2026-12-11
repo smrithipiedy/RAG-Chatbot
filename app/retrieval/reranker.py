@@ -10,11 +10,15 @@ import re
 from typing import Dict, List, Set
 
 STOP_WORDS = {
-    "a", "an", "and", "are", "as", "at", "be", "by", "do", "for", "from",
-    "has", "have", "how", "i", "if", "in", "is", "it", "me", "my", "of",
-    "on", "or", "our", "should", "that", "the", "their", "they", "this",
-    "to", "was", "we", "what", "when", "where", "which", "who", "why",
-    "with", "you", "your",
+    "a", "all", "an", "and", "any", "are", "as", "at", "be", "by", "can",
+    "could", "describe", "did", "do", "does", "doing", "done", "explain",
+    "few", "for", "from", "get", "give", "got", "happen", "happened",
+    "happens", "has", "have", "how", "i", "if", "in", "is", "it", "list",
+    "many", "may", "me", "might", "more", "most", "much", "must", "my", "of",
+    "on", "or", "our", "several", "should", "show", "some", "tell", "that",
+    "the", "their", "they", "this", "to", "use", "used", "using", "was", "we",
+    "what", "when", "where", "which", "who", "why", "will", "with", "would",
+    "you", "your",
 }
 
 

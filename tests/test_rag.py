@@ -245,3 +245,25 @@ def test_lost_laptop_ranks_incident_reporting_above_onboarding(tmp_path: Path):
         save_history=False,
     )
     assert "reported to the IT security team within 1 hour" in result["answer"]
+
+
+def test_out_of_scope_ai_questions_are_refused(tmp_path: Path):
+    chunks = [
+        {
+            "chunk_id": "report.pdf::chunk_0",
+            "source": "report.pdf",
+            "chunk_index": 0,
+            "text": "The Document Retrieval RAG Chatbot is designed to answer strictly from local documents.",
+        }
+    ]
+    embeddings = generate_embeddings([c["text"] for c in chunks])
+    store = VectorStore(
+        index_path=tmp_path / "index.bin",
+        chunks_path=tmp_path / "chunks.pkl",
+    )
+    store.build_and_save(chunks, embeddings)
+
+    for q in ["how does chatgpt work", "is this how anthropic designs their bots"]:
+        result = answer_question(q, vector_store=store, save_history=False)
+        assert result["answer"] == NO_CONTEXT_MESSAGE
+        assert result["sources"] == []

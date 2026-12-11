@@ -20,4 +20,7 @@ def clean_text(text: str) -> str:
     # Collapse 3 or more newlines into 2 newlines
     text = re.sub(r"\n{3,}", "\n\n", text)
 
+    # Join wrapped lines inside paragraphs (newline after word/comma followed by lowercase)
+    text = re.sub(r"(?<=[a-zA-Z0-9,])\n(?=[a-z(])", " ", text)
+
     return text.strip()

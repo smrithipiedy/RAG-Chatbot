@@ -4,7 +4,7 @@ Exposes simple REST endpoints for ingesting documents, asking questions, and vie
 """
 
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
@@ -22,6 +22,7 @@ vector_store = VectorStore()
 
 class QuestionRequest(BaseModel):
     question: str
+    history: Optional[List[Dict[str, str]]] = None
 
 
 class SourceCitation(BaseModel):
@@ -85,7 +86,11 @@ def ingest_documents():
 def ask_question(payload: QuestionRequest):
     """Answer a question strictly from the indexed documents with source citations."""
     try:
-        return answer_question(payload.question, vector_store=vector_store)
+        return answer_question(
+            payload.question,
+            vector_store=vector_store,
+            chat_history=payload.history,
+        )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 

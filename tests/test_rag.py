@@ -8,6 +8,7 @@ and FastAPI routes.
 from pathlib import Path
 from fastapi.testclient import TestClient
 
+from app.chatbot.prompt_builder import build_rag_messages
 from app.chatbot.query_processor import build_vocabulary, process_query
 from app.chatbot.response_generator import (
     NO_CONTEXT_MESSAGE,
@@ -125,6 +126,7 @@ def test_in_scope_question_returns_extractive_answer_and_citations(tmp_path: Pat
         vector_store=store,
         min_score=0.25,
         save_history=False,
+        use_llm=False,
     )
 
     assert "HR portal" in result["answer"]
@@ -199,6 +201,7 @@ def test_multi_document_diverse_retrieval(tmp_path: Path):
         top_k=3,
         min_score=0.25,
         save_history=False,
+        use_llm=False,
     )
 
     cited_sources = {src["source"] for src in result["sources"]}
@@ -243,6 +246,7 @@ def test_lost_laptop_ranks_incident_reporting_above_onboarding(tmp_path: Path):
         top_k=3,
         min_score=0.25,
         save_history=False,
+        use_llm=False,
     )
     assert "reported to the IT security team within 1 hour" in result["answer"]
 
@@ -267,3 +271,99 @@ def test_out_of_scope_ai_questions_are_refused(tmp_path: Path):
         result = answer_question(q, vector_store=store, save_history=False)
         assert result["answer"] == NO_CONTEXT_MESSAGE
         assert result["sources"] == []
+
+
+def test_prompt_builder_includes_history_and_context():
+    chunks = [
+        {
+            "chunk_id": "policy.txt::chunk_0",
+            "source": "policy.txt",
+            "chunk_index": 0,
+            "score": 0.85,
+            "text": "Employees get 20 days of annual leave.",
+        }
+    ]
+    history = [
+        {"role": "user", "content": "Tell me about leave."},
+        {"role": "assistant", "content": "Annual leave is 20 days."},
+    ]
+    messages = build_rag_messages("How many days?", chunks, chat_history=history)
+    assert messages[0]["role"] == "system"
+    assert messages[1]["content"] == "Tell me about leave."
+    assert messages[2]["content"] == "Annual leave is 20 days."
+    assert "policy.txt" in messages[-1]["content"]
+    assert "How many days?" in messages[-1]["content"]
+
+
+def test_llm_contextual_followup_and_structured_answer(tmp_path: Path, monkeypatch):
+    chunks = [
+        {
+            "chunk_id": "handbook.pdf::chunk_0",
+            "source": "handbook.pdf",
+            "chunk_index": 0,
+            "text": "Lost laptops must be reported to the IT security team within 1 hour.",
+        }
+    ]
+    embeddings = generate_embeddings([c["text"] for c in chunks])
+    store = VectorStore(
+        index_path=tmp_path / "index.bin",
+        chunks_path=tmp_path / "chunks.pkl",
+    )
+    store.build_and_save(chunks, embeddings)
+
+    monkeypatch.setattr("app.chatbot.response_generator.is_llm_configured", lambda: True)
+    monkeypatch.setattr(
+        "app.chatbot.response_generator.contextualize_query",
+        lambda q, hist: "How long do I have to report a lost laptop?",
+    )
+    monkeypatch.setattr(
+        "app.chatbot.response_generator.generate_llm_answer",
+        lambda msgs: "- Report a lost laptop to **IT security** within **1 hour** `[handbook.pdf]`.",
+    )
+
+    history = [
+        {"role": "user", "content": "What if I lose my laptop?"},
+        {"role": "assistant", "content": "You must report it to IT security."},
+    ]
+    result = answer_question(
+        "How long do I have to report it?",
+        vector_store=store,
+        min_score=0.25,
+        save_history=False,
+        chat_history=history,
+    )
+    assert "1 hour" in result["answer"]
+    assert len(result["sources"]) == 1
+    assert result["sources"][0]["source"] == "handbook.pdf"
+
+
+def test_llm_refusal_clears_sources(tmp_path: Path, monkeypatch):
+    chunks = [
+        {
+            "chunk_id": "policy.txt::chunk_0",
+            "source": "policy.txt",
+            "chunk_index": 0,
+            "text": "Office hours start at 9 AM.",
+        }
+    ]
+    embeddings = generate_embeddings([c["text"] for c in chunks])
+    store = VectorStore(
+        index_path=tmp_path / "index.bin",
+        chunks_path=tmp_path / "chunks.pkl",
+    )
+    store.build_and_save(chunks, embeddings)
+
+    monkeypatch.setattr("app.chatbot.response_generator.is_llm_configured", lambda: True)
+    monkeypatch.setattr(
+        "app.chatbot.response_generator.generate_llm_answer",
+        lambda msgs: NO_CONTEXT_MESSAGE,
+    )
+
+    result = answer_question(
+        "When do office hours end?",
+        vector_store=store,
+        min_score=0.25,
+        save_history=False,
+    )
+    assert result["answer"] == NO_CONTEXT_MESSAGE
+    assert result["sources"] == []

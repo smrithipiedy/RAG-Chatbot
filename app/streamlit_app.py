@@ -9,8 +9,8 @@ import streamlit as st
 API_URL = "http://127.0.0.1:8000"
 
 st.set_page_config(page_title="Document RAG Chatbot", page_icon="📄", layout="centered")
-st.title("📄 Document Retrieval Chatbot (Phase 1)")
-st.caption("Extractive retrieval strictly from your PDF, DOCX, and TXT documents (no LLM/API).")
+st.title("📄 Document Retrieval RAG Chatbot")
+st.caption("Context-aware RAG powered by BGE embeddings, FAISS, and Groq LLM — grounded strictly in your documents.")
 
 
 def show_citations(sources: list) -> None:
@@ -39,6 +39,10 @@ with st.sidebar:
         except requests.RequestException as exc:
             st.error(f"Could not reach backend at {API_URL}: {exc}")
 
+    if st.button("🗑️ Clear Chat"):
+        st.session_state.messages = []
+        st.rerun()
+
     try:
         docs_res = requests.get(f"{API_URL}/documents", timeout=10)
         if docs_res.ok:
@@ -61,6 +65,10 @@ for msg in st.session_state.messages:
         show_citations(msg.get("sources", []))
 
 if prompt := st.chat_input("Ask a question about your documents..."):
+    history_payload = [
+        {"role": m["role"], "content": m["content"]}
+        for m in st.session_state.messages[-10:]
+    ]
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
@@ -68,7 +76,11 @@ if prompt := st.chat_input("Ask a question about your documents..."):
     with st.chat_message("assistant"):
         with st.spinner("Searching documents..."):
             try:
-                res = requests.post(f"{API_URL}/ask", json={"question": prompt}, timeout=60)
+                res = requests.post(
+                    f"{API_URL}/ask",
+                    json={"question": prompt, "history": history_payload},
+                    timeout=60,
+                )
                 if not res.ok:
                     detail = res.json().get("detail", res.text)
                     answer = f"Backend error ({res.status_code}): {detail}"

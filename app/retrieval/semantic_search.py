@@ -7,6 +7,7 @@ ensuring every matching document source is represented when multiple documents e
 from collections import defaultdict
 from typing import Dict, List
 
+from app.chatbot.llm import is_llm_configured
 from app.config import MIN_SIMILARITY_SCORE, TOP_K
 from app.retrieval.embeddings import generate_embeddings
 from app.retrieval.reranker import has_word_match, normalize_words
@@ -30,25 +31,27 @@ def _select_diverse_chunks(
     secondary_score = min_score * 0.65
     query_words = normalize_words(query)
 
-    def _has_enough_keyword_overlap(chunk_text: str) -> bool:
+    def _is_relevant_chunk(chunk: Dict, score: float) -> bool:
+        # When the LLM is active, rely on semantic similarity (or document title match) and let the LLM judge relevance
+        if is_llm_configured():
+            if score >= min_score:
+                return True
+            source_words = normalize_words(chunk["source"])
+            return any(len(w) >= 4 and w in source_words for w in query_words)
+        if score >= 0.72:
+            return True
+        if score < secondary_score:
+            return False
         if not query_words:
             return True
-        chunk_words = normalize_words(chunk_text)
+        chunk_words = normalize_words(f"{chunk['source']} {chunk['text']}")
         matched = sum(1 for w in query_words if has_word_match(w, chunk_words))
-        return matched > len(query_words) / 2
-
-    in_scope = any(
-        score >= (min_score if not query_words else secondary_score)
-        and _has_enough_keyword_overlap(c["text"])
-        for c, score in matches
-    )
-    if not in_scope:
-        return []
+        return matched >= 1
 
     by_source: Dict[str, List[Dict]] = defaultdict(list)
 
     for chunk, score in matches:
-        if score >= secondary_score and _has_enough_keyword_overlap(chunk["text"]):
+        if _is_relevant_chunk(chunk, score):
             by_source[chunk["source"]].append(
                 {
                     "chunk_id": chunk["chunk_id"],
@@ -58,6 +61,9 @@ def _select_diverse_chunks(
                     "score": round(score, 4),
                 }
             )
+
+    if not by_source:
+        return []
 
     # Sort sources by their highest-scoring chunk first
     ordered_sources = sorted(
@@ -108,4 +114,6 @@ def retrieve_relevant_chunks(
         return []
 
     matches = vector_store.search(query_vector, top_k=total_chunks)
-    return _select_diverse_chunks(matches, top_k=top_k, min_score=min_score, query=query)
+    is_summary_query = any(w in query.lower() for w in ("summarize", "summary", "overview"))
+    effective_top_k = max(top_k, 6) if is_summary_query else top_k
+    return _select_diverse_chunks(matches, top_k=effective_top_k, min_score=min_score, query=query)

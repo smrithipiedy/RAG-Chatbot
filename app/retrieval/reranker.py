@@ -9,24 +9,12 @@ import math
 import re
 from typing import Dict, List, Set
 
-STOP_WORDS = {
-    "a", "all", "an", "and", "any", "are", "as", "at", "be", "by", "can",
-    "could", "describe", "did", "do", "does", "doing", "done", "explain",
-    "few", "for", "from", "get", "give", "got", "happen", "happened",
-    "happens", "has", "have", "how", "i", "if", "in", "is", "it", "list",
-    "many", "may", "me", "might", "more", "most", "much", "must", "my", "of",
-    "on", "or", "our", "several", "should", "show", "some", "tell", "that",
-    "the", "their", "they", "this", "to", "use", "used", "using", "was", "we",
-    "what", "when", "where", "which", "who", "why", "will", "with", "would",
-    "you", "your",
-}
-
 
 def normalize_words(text: str) -> Set[str]:
-    """Extract lowercase words, ignore stop words/pronouns, and strip simple plural 's'."""
+    """Extract lowercase words (length >= 3) and strip simple plural 's'."""
     words = set()
     for word in re.findall(r"\b[a-zA-Z0-9]+\b", text.lower()):
-        if word in STOP_WORDS or len(word) <= 1:
+        if len(word) < 3:
             continue
         if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
             word = word[:-1]

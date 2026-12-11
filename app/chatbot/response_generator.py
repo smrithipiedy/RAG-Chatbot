@@ -1,6 +1,7 @@
 """
-Response Generator module (Phase 1 — Extractive, No LLM).
-Connects Query Processing -> Semantic Retrieval -> Reranking -> Extractive Answer + Citations.
+Response Generator module.
+Connects Query Processing -> Contextualization -> Semantic Retrieval -> Reranking ->
+Groq LLM Synthesis (with extractive fallback) + Source Citations.
 """
 
 import math
@@ -8,17 +9,14 @@ import re
 from collections import defaultdict
 from typing import Dict, List, Optional, Tuple
 
+from app.chatbot.llm import contextualize_query, generate_llm_answer, is_llm_configured
+from app.chatbot.prompt_builder import NO_CONTEXT_MESSAGE, build_rag_messages
 from app.chatbot.query_processor import build_vocabulary, process_query
 from app.config import MIN_SIMILARITY_SCORE, TOP_K
 from app.database.db import save_chat_turn
 from app.retrieval.reranker import has_word_match, normalize_words, rerank_chunks
 from app.retrieval.semantic_search import retrieve_relevant_chunks
 from app.retrieval.vector_store import VectorStore
-
-NO_CONTEXT_MESSAGE = (
-    "I cannot answer this question because the provided documents do not contain "
-    "relevant information."
-)
 
 LEAD_IN_PATTERNS = ("table below", "following", "summarizes")
 
@@ -162,14 +160,27 @@ def build_extractive_answer(
     return "\n\n".join(sections)
 
 
+def _refuse_answer(question: str, save_history: bool) -> Dict:
+    """Optionally log a refusal turn and return the standard out-of-scope response."""
+    if save_history:
+        save_chat_turn(question, NO_CONTEXT_MESSAGE, [])
+    return {"answer": NO_CONTEXT_MESSAGE, "sources": []}
+
+
 def answer_question(
     question: str,
     vector_store: VectorStore,
     top_k: int = TOP_K,
     min_score: float = MIN_SIMILARITY_SCORE,
     save_history: bool = True,
+    chat_history: Optional[List[Dict]] = None,
+    use_llm: bool = True,
 ) -> Dict:
-    """Run the Phase 1 retrieval Q&A flow and return extracted answers with citations."""
+    """
+    Run the RAG Q&A pipeline:
+    clean/correct query -> contextualize follow-ups -> retrieve & rerank ->
+    generate structured Groq LLM answer (or extractive fallback) with citations.
+    """
     if not vector_store.chunks:
         vector_store.load()
 
@@ -177,25 +188,35 @@ def answer_question(
     if not cleaned_question:
         return {"answer": "Please enter a valid question.", "sources": []}
 
+    llm_active = use_llm and is_llm_configured()
+    search_query = (
+        contextualize_query(cleaned_question, chat_history)
+        if llm_active and chat_history
+        else cleaned_question
+    )
+
     retrieved = retrieve_relevant_chunks(
-        cleaned_question,
-        vector_store=vector_store,
-        top_k=top_k,
-        min_score=min_score,
+        search_query, vector_store=vector_store, top_k=top_k, min_score=min_score
     )
     if not retrieved:
-        if save_history:
-            save_chat_turn(cleaned_question, NO_CONTEXT_MESSAGE, [])
-        return {"answer": NO_CONTEXT_MESSAGE, "sources": []}
+        return _refuse_answer(cleaned_question, save_history)
 
-    reranked = rerank_chunks(cleaned_question, retrieved)
-    answer = build_extractive_answer(cleaned_question, reranked, all_chunks=vector_store.chunks)
+    reranked = rerank_chunks(search_query, retrieved)
+
+    if llm_active:
+        messages = build_rag_messages(cleaned_question, reranked, chat_history=chat_history)
+        answer = generate_llm_answer(messages)
+        if not answer or NO_CONTEXT_MESSAGE.lower() in answer.lower():
+            return _refuse_answer(cleaned_question, save_history)
+    else:
+        answer = build_extractive_answer(search_query, reranked, all_chunks=vector_store.chunks)
+
     sources = [
         {
             "source": chunk["source"],
             "chunk_index": chunk["chunk_index"],
             "score": chunk["score"],
-            "excerpt": extract_relevant_excerpt(chunk["text"], cleaned_question, answer),
+            "excerpt": extract_relevant_excerpt(chunk["text"], search_query, answer),
         }
         for chunk in reranked
     ]

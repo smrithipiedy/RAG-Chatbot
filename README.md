@@ -1,6 +1,6 @@
-# Document Retrieval Chatbot (Phase 1 — No LLM)
+# Document Retrieval RAG Chatbot (Groq LLM)
 
-A beginner-friendly **Retrieval-Augmented (Phase 1)** chatbot built with Python. It retrieves relevant passages **strictly from your provided documents** (PDF, DOCX, and TXT) with source citations, runs **100% locally with no LLM or external API**, and refuses to answer questions outside the provided data.
+A beginner-friendly, context-aware **Retrieval-Augmented Generation (RAG)** chatbot built with Python. It retrieves relevant passages **strictly from your provided documents** (PDF, DOCX, and TXT), synthesizes clear, well-structured answers using the **Groq API**, remembers recent conversation context for follow-up questions, and refuses to answer questions outside the provided data.
 
 ## Workflow
 
@@ -11,9 +11,9 @@ A beginner-friendly **Retrieval-Augmented (Phase 1)** chatbot built with Python.
 5. **Text Chunking** (`app/ingestion/chunker.py`)
 6. **Embedding Generation** (`app/retrieval/embeddings.py` using Sentence Transformers)
 7. **Vector Database** (`app/retrieval/vector_store.py` using FAISS + SQLite metadata in `app/database/db.py`)
-8. **User Question -> Query Processing** (`app/chatbot/query_processor.py` with typo correction)
+8. **User Question -> Query Processing & Contextualization** (`app/chatbot/query_processor.py`, `app/chatbot/llm.py`)
 9. **Semantic Retrieval & Reranking** (`app/retrieval/semantic_search.py`, `app/retrieval/reranker.py`)
-10. **Extractive Answer + Source Citations** (`app/chatbot/response_generator.py`)
+10. **Groq LLM Structured Answer + Source Citations** (`app/chatbot/prompt_builder.py`, `app/chatbot/response_generator.py`)
 
 ## Setup
 
@@ -23,7 +23,13 @@ A beginner-friendly **Retrieval-Augmented (Phase 1)** chatbot built with Python.
    pip install -r requirements.txt
    ```
 
-2. Put your `.pdf`, `.docx`, or `.txt` files inside `data/documents/`.
+2. Add your Groq API key to `.env` (copy from `.env.example` if needed):
+   ```env
+   GROQ_API_KEY=your_groq_api_key_here
+   GROQ_MODEL=llama-3.3-70b-versatile
+   ```
+
+3. Put your `.pdf`, `.docx`, or `.txt` files inside `data/documents/`.
 
 ## Run the App
 

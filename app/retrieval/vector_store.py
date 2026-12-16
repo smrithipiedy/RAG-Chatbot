@@ -51,6 +51,49 @@ class VectorStore:
             self.chunks = pickle.load(f)
         return True
 
+    def clear(self) -> None:
+        """Clear the in-memory index and remove persisted index files if present."""
+        self.index = None
+        self.chunks = []
+        if self.index_path.exists():
+            self.index_path.unlink()
+        if self.chunks_path.exists():
+            self.chunks_path.unlink()
+
+    def _save(self) -> None:
+        """Persist the current FAISS index and chunk list to disk."""
+        self.index_path.parent.mkdir(parents=True, exist_ok=True)
+        faiss.write_index(self.index, str(self.index_path))
+        with open(self.chunks_path, "wb") as f:
+            pickle.dump(self.chunks, f)
+
+    def add_chunks(self, new_chunks: List[Dict], new_embeddings: np.ndarray) -> None:
+        """Incrementally append chunks and embeddings without rebuilding existing vectors."""
+        if not new_chunks or new_embeddings.size == 0:
+            return
+        if self.index is None and not self.load():
+            self.build_and_save(new_chunks, new_embeddings)
+            return
+        self.index.add(new_embeddings)
+        self.chunks.extend(new_chunks)
+        self._save()
+
+    def remove_source(self, source_name: str) -> None:
+        """Remove all chunks for `source_name` without re-embedding remaining documents."""
+        if self.index is None and not self.load():
+            return
+        keep_indices = [i for i, c in enumerate(self.chunks) if c.get("source") != source_name]
+        if len(keep_indices) == len(self.chunks):
+            return
+        if not keep_indices:
+            self.clear()
+            return
+
+        all_vectors = self.index.reconstruct_n(0, self.index.ntotal)
+        kept_vectors = np.asarray(all_vectors[keep_indices], dtype="float32")
+        kept_chunks = [self.chunks[i] for i in keep_indices]
+        self.build_and_save(kept_chunks, kept_vectors)
+
     def search(self, query_embedding: np.ndarray, top_k: int = 3) -> List[Tuple[Dict, float]]:
         """
         Search the FAISS index for the `top_k` most similar chunks.

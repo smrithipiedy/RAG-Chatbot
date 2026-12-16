@@ -38,9 +38,11 @@ Start the **FastAPI** backend:
 .\venv\Scripts\uvicorn.exe app.main:app --reload
 ```
 
-In a second terminal, start the **Streamlit** chatbot UI:
+In a second terminal, start the **React** frontend (`frontend/`):
 ```powershell
-.\venv\Scripts\streamlit.exe run app/streamlit_app.py
+cd frontend
+npm install
+npm run dev
 ```
 
 ## Run Tests

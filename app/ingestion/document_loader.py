@@ -9,7 +9,7 @@ import pandas as pd
 from app.config import DATA_DIR
 from app.ingestion.pdf_parser import extract_text
 
-SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".txt"}
+SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".txt", ".xlsx", ".xls"}
 
 
 def load_documents(data_dir: Path = DATA_DIR) -> pd.DataFrame:

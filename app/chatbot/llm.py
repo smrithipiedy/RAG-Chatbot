@@ -42,7 +42,7 @@ def generate_llm_answer(
     messages: List[Dict[str, str]],
     model: Optional[str] = None,
     temperature: float = 0.1,
-    max_tokens: int = 1024,
+    max_tokens: int = 2048,
 ) -> str:
     """Send chat messages to the Groq API and return the assistant's text response."""
     client = get_groq_client()

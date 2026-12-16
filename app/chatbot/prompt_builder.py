@@ -19,10 +19,13 @@ Follow these rules strictly:
 2. For broad, definition, or summary questions (such as "what is X?" or "summarize the handbook"), synthesize a clear overview directly from the relevant facts in the Document Context.
 3. Only reply with "{NO_CONTEXT_MESSAGE}" if the Document Context is genuinely unrelated or does not contain the requested information.
 4. Use recent conversation history only to understand follow-up references (such as "it", "that", or "what about..."), while keeping every factual claim grounded in the Document Context.
-5. Structure your answer clearly:
-   - Start with a direct, concise answer.
-   - Use bullet points and **bold** key terms, numbers, or deadlines when helpful.
-   - Cite the source document filename inline (e.g., `[handbook.pdf]`) rather than excerpt numbers."""
+5. Write in a clean, natural, well-structured format:
+   - Use a clear main title (`## Title`) and section subtitles (`### Subtitle`) when covering multiple topics.
+   - Write short, readable paragraphs for explanations or overviews.
+   - Use bullet points (`- `) only for actual lists of items, steps, or attributes — never put headings or full paragraphs inside bullet points.
+   - Use **bold** only for key terms, names, or numbers.
+   - Do NOT use markdown horizontal rules (`---`) and do NOT add a `Sources:` or `(chunks ...)` footer at the end (the interface displays source citations separately).
+   - For large tables or long lists, summarize key groupings or highlights cleanly instead of dumping every raw row so the response is never cut off."""
 
 
 def _normalize_history(chat_history: Optional[List[Dict]], limit: int = MAX_HISTORY_TURNS) -> List[Dict[str, str]]:

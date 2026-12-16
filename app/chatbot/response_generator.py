@@ -160,6 +160,19 @@ def build_extractive_answer(
     return "\n\n".join(sections)
 
 
+def _clean_llm_output(text: str) -> str:
+    """Remove stray markdown dividers (`---`) or redundant `Sources:` footers from LLM output."""
+    lines = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if re.match(r"^-{3,}$", stripped):
+            continue
+        if re.match(r"^\*{0,2}sources?\s*:", stripped, flags=re.IGNORECASE):
+            continue
+        lines.append(line)
+    return "\n".join(lines).strip()
+
+
 def _refuse_answer(question: str, save_history: bool) -> Dict:
     """Optionally log a refusal turn and return the standard out-of-scope response."""
     if save_history:
@@ -208,6 +221,10 @@ def answer_question(
         answer = generate_llm_answer(messages)
         if not answer or NO_CONTEXT_MESSAGE.lower() in answer.lower():
             return _refuse_answer(cleaned_question, save_history)
+        cited_chunks = [c for c in reranked if c["source"].lower() in answer.lower()]
+        if cited_chunks:
+            reranked = cited_chunks
+        answer = _clean_llm_output(answer)
     else:
         answer = build_extractive_answer(search_query, reranked, all_chunks=vector_store.chunks)
 

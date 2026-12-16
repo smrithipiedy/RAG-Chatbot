@@ -31,38 +31,63 @@ def chunk_text(
         return [cleaned]
 
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", cleaned) if s.strip()]
+    word_counts = [len(s.split()) for s in sentences]
 
     chunks: List[str] = []
     current_sentences: List[str] = []
+    current_lengths: List[int] = []
     current_words = 0
 
-    for sentence in sentences:
-        sentence_words = len(sentence.split())
-
+    for sentence, sentence_words in zip(sentences, word_counts):
         # If adding this sentence exceeds chunk_size, save the current chunk first
         if current_sentences and current_words + sentence_words > chunk_size:
             chunks.append("\n".join(current_sentences))
 
             # Keep trailing sentences up to chunk_overlap words for context continuity
             overlap_sentences: List[str] = []
+            overlap_lengths: List[int] = []
             overlap_words = 0
-            for prev in reversed(current_sentences):
-                prev_len = len(prev.split())
+            for prev, prev_len in zip(reversed(current_sentences), reversed(current_lengths)):
                 if overlap_words + prev_len > chunk_overlap and overlap_sentences:
                     break
                 overlap_sentences.insert(0, prev)
+                overlap_lengths.insert(0, prev_len)
                 overlap_words += prev_len
 
             current_sentences = overlap_sentences
+            current_lengths = overlap_lengths
             current_words = overlap_words
 
         current_sentences.append(sentence)
+        current_lengths.append(sentence_words)
         current_words += sentence_words
 
     if current_sentences:
         chunks.append("\n".join(current_sentences))
 
     return chunks
+
+
+def create_chunks_from_records(
+    records: List[Dict],
+    chunk_size: int = CHUNK_SIZE,
+    chunk_overlap: int = CHUNK_OVERLAP,
+) -> List[Dict]:
+    """Convert document dicts ({filename, text}) into chunk dictionaries."""
+    all_chunks: List[Dict] = []
+    for record in records:
+        pieces = chunk_text(record["text"], chunk_size=chunk_size, chunk_overlap=chunk_overlap)
+        filename = record["filename"]
+        for idx, piece in enumerate(pieces):
+            all_chunks.append(
+                {
+                    "chunk_id": f"{filename}::chunk_{idx}",
+                    "source": filename,
+                    "chunk_index": idx,
+                    "text": piece,
+                }
+            )
+    return all_chunks
 
 
 def create_chunks_from_dataframe(

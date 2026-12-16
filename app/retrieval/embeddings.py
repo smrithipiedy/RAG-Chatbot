@@ -14,10 +14,13 @@ _model = None
 
 
 def get_embedding_model() -> SentenceTransformer:
-    """Load and cache the SentenceTransformer model."""
+    """Load and cache the SentenceTransformer model (preferring local cache for instant startup)."""
     global _model
     if _model is None:
-        _model = SentenceTransformer(EMBEDDING_MODEL)
+        try:
+            _model = SentenceTransformer(EMBEDDING_MODEL, local_files_only=True)
+        except Exception:
+            _model = SentenceTransformer(EMBEDDING_MODEL)
     return _model
 
 
@@ -33,5 +36,11 @@ def generate_embeddings(texts: List[str], is_query: bool = False) -> np.ndarray:
         texts = [f"Represent this sentence for searching relevant passages: {t}" for t in texts]
 
     model = get_embedding_model()
-    vectors = model.encode(texts, normalize_embeddings=True, convert_to_numpy=True)
+    vectors = model.encode(
+        texts,
+        normalize_embeddings=True,
+        convert_to_numpy=True,
+        batch_size=64,
+        show_progress_bar=False,
+    )
     return np.asarray(vectors, dtype="float32")

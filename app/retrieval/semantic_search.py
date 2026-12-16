@@ -31,13 +31,32 @@ def _select_diverse_chunks(
     secondary_score = min_score * 0.65
     query_words = normalize_words(query)
 
+    FILE_TYPE_ALIASES = {
+        "excel": (".xlsx", ".xls"),
+        "spreadsheet": (".xlsx", ".xls"),
+        "word": (".docx",),
+        "text": (".txt",),
+    }
+
+    is_broad_summary = any(
+        w in query.lower() for w in ("summarize", "summary", "overview", "uploaded documents")
+    )
+
     def _is_relevant_chunk(chunk: Dict, score: float) -> bool:
-        # When the LLM is active, rely on semantic similarity (or document title match) and let the LLM judge relevance
+        # When the LLM is active, rely on semantic similarity, file-type/title match, and let the LLM judge relevance
         if is_llm_configured():
+            if is_broad_summary:
+                return True
             if score >= min_score:
                 return True
-            source_words = normalize_words(chunk["source"])
-            return any(len(w) >= 4 and w in source_words for w in query_words)
+            source_lower = chunk["source"].lower()
+            source_words = normalize_words(source_lower)
+            if any(len(w) >= 4 and has_word_match(w, source_words) for w in query_words):
+                return score >= secondary_score
+            for alias, exts in FILE_TYPE_ALIASES.items():
+                if alias in query_words and source_lower.endswith(exts):
+                    return True
+            return False
         if score >= 0.72:
             return True
         if score < secondary_score:

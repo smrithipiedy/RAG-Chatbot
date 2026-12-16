@@ -87,13 +87,18 @@ export default function NotebookPage({
     }
   };
 
+  const todayLabel = new Date().toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+  });
+
   return (
     <main className="notebook-shell">
       <div className="spiral-spine" aria-hidden="true" />
       <div className="margin-line" aria-hidden="true" />
 
       <header className="notebook-topbar">
-        <div className="topbar-spacer" />
+        <span className="margin-date">{todayLabel}</span>
         <button
           type="button"
           className="clear-chat-btn"

@@ -60,6 +60,7 @@ export default function DocumentBinder({
           onDragLeave={() => setIsDragging(false)}
           onDrop={handleDrop}
         >
+          <span className="washi-tape upload-tape" aria-hidden="true" />
           <input
             ref={fileInputRef}
             type="file"

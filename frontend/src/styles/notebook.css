@@ -1,14 +1,15 @@
 :root {
-  --desk-bg: #e9e3d5;
-  --binder-bg: #f4eee1;
-  --binder-cover: #dfd2ba;
+  --desk-bg: #e2d8c5;
+  --binder-bg: #f6f1e4;
+  --binder-cover: #24424d;
+  --brass: #c9a760;
   --paper-bg: #fffdf7;
   --paper-line: #dbe5f0;
-  --margin-red: #e5989b;
+  --margin-red: #e08e92;
   --ink: #1e242b;
   --ink-muted: #5b6470;
   --border-soft: #d8d0c1;
-  --highlight: rgba(253, 224, 71, 0.48);
+  --highlight: rgba(253, 224, 71, 0.52);
   --sticky-yellow: #fef3c7;
   --sticky-mint: #dcfce7;
   --sticky-sky: #e0f2fe;
@@ -19,7 +20,7 @@
   --docx-color: #2563eb;
   --txt-color: #0284c7;
   --xlsx-color: #15803d;
-  --shadow-paper: 0 18px 45px rgba(45, 38, 25, 0.14);
+  --shadow-paper: 0 22px 48px rgba(24, 32, 36, 0.24);
   --shadow-card: 0 2px 6px rgba(30, 36, 43, 0.06);
 }
 
@@ -58,18 +59,45 @@ body,
 }
 
 .notebook-frame {
+  position: relative;
   width: 100%;
   max-width: 1460px;
   height: 100%;
   display: grid;
   grid-template-columns: 295px 1fr;
   background: var(--binder-cover);
-  border-radius: 14px;
-  padding: 10px;
+  border-radius: 16px;
+  padding: 12px;
   gap: 10px;
-  box-shadow: var(--shadow-paper);
-  border: 1px solid #cbbda2;
+  box-shadow:
+    var(--shadow-paper),
+    inset 0 0 0 2px rgba(201, 167, 96, 0.35),
+    inset 0 0 0 5px rgba(255, 255, 255, 0.07);
+  border: 2px solid #1a313a;
 }
+
+.page-flags {
+  position: absolute;
+  right: -13px;
+  top: 56px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.page-flag {
+  width: 18px;
+  height: 28px;
+  border-radius: 0 4px 4px 0;
+  box-shadow: 2px 2px 5px rgba(0, 0, 0, 0.15);
+}
+
+.flag-rose { background: #f472b6; }
+.flag-gold { background: #facc15; }
+.flag-sky { background: #38bdf8; }
+.flag-mint { background: #4ade80; }
 
 .notebook-frame.with-inspector {
   grid-template-columns: 285px 1fr 310px;
@@ -149,12 +177,33 @@ body,
 }
 
 .upload-zone {
+  position: relative;
   border: 1.5px dashed #b9ac95;
   border-radius: 10px;
-  background: rgba(255, 253, 247, 0.72);
-  padding: 14px 12px;
+  background: rgba(255, 253, 247, 0.78);
+  padding: 16px 12px 14px;
   text-align: center;
   transition: border-color 0.2s ease, background 0.2s ease, transform 0.15s ease;
+}
+
+.washi-tape {
+  position: absolute;
+  width: 52px;
+  height: 15px;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(251, 191, 36, 0.45),
+    rgba(251, 191, 36, 0.45) 5px,
+    rgba(255, 255, 255, 0.65) 5px,
+    rgba(255, 255, 255, 0.65) 10px
+  );
+  border: 1px solid rgba(180, 155, 90, 0.35);
+}
+
+.upload-tape {
+  top: -7px;
+  left: 14px;
+  transform: rotate(-14deg);
 }
 
 .upload-zone.dragging {
@@ -371,6 +420,7 @@ body,
   );
   border-radius: 10px;
   border: 1px solid var(--border-soft);
+  box-shadow: 4px 4px 0 #ebe5d6, 8px 8px 0 #dcd4c2;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -395,11 +445,20 @@ body,
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 68px;
-  width: 1.5px;
-  background: var(--margin-red);
+  left: 66px;
+  width: 5px;
+  border-left: 1.5px solid var(--margin-red);
+  border-right: 1px solid rgba(224, 142, 146, 0.65);
   pointer-events: none;
   z-index: 2;
+}
+
+.margin-date {
+  font-family: "Caveat", cursive;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  transform: rotate(-2deg);
 }
 
 .notebook-topbar {
@@ -568,10 +627,13 @@ body,
 }
 
 .entry-title {
-  margin: 6px 0 8px;
+  display: inline-block;
+  margin: 6px 0 10px;
   font-size: 1.08rem;
   font-weight: 700;
   color: var(--ink);
+  border-bottom: 2.5px solid rgba(15, 118, 110, 0.55);
+  padding-bottom: 2px;
 }
 
 .entry-subtitle {
@@ -727,14 +789,19 @@ body,
 .send-btn {
   width: 36px;
   height: 36px;
-  border-radius: 8px;
+  border-radius: 50%;
   border: none;
-  background: var(--accent-blue);
+  background: var(--accent-teal);
   color: #ffffff;
   display: grid;
   place-items: center;
   cursor: pointer;
   flex-shrink: 0;
+  transition: transform 0.12s ease;
+}
+
+.send-btn:hover:not(:disabled) {
+  transform: scale(1.06);
 }
 
 .send-btn:disabled {
@@ -767,6 +834,13 @@ body,
   gap: 12px;
   box-shadow: var(--shadow-card);
   animation: fadeSlideUp 0.18s ease-out;
+}
+
+.pushpin-pin {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%) rotate(-8deg);
 }
 
 .paperclip-pin {

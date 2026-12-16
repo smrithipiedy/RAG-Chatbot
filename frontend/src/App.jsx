@@ -137,6 +137,12 @@ export default function App() {
       )}
 
       <div className={`notebook-frame ${selectedCitation ? "with-inspector" : ""}`}>
+        <div className="page-flags" aria-hidden="true">
+          <span className="page-flag flag-rose" />
+          <span className="page-flag flag-gold" />
+          <span className="page-flag flag-sky" />
+          <span className="page-flag flag-mint" />
+        </div>
         <DocumentBinder
           isOnline={isOnline}
           documents={documents}

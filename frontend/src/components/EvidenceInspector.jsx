@@ -1,4 +1,4 @@
-import { CloseIcon, PaperclipIcon } from "./Icons";
+import { CloseIcon, PaperclipIcon, PushpinIcon } from "./Icons";
 
 export default function EvidenceInspector({ citation, onClose }) {
   if (!citation) return null;
@@ -8,6 +8,9 @@ export default function EvidenceInspector({ citation, onClose }) {
   return (
     <aside className="inspector-panel">
       <div className="index-card">
+        <div className="pushpin-pin" aria-hidden="true">
+          <PushpinIcon />
+        </div>
         <div className="paperclip-pin" aria-hidden="true">
           <PaperclipIcon />
         </div>

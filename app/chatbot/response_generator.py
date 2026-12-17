@@ -14,6 +14,7 @@ from app.chatbot.prompt_builder import NO_CONTEXT_MESSAGE, build_rag_messages
 from app.chatbot.query_processor import build_vocabulary, process_query
 from app.config import MIN_SIMILARITY_SCORE, TOP_K
 from app.database.db import save_chat_turn
+from app.ingestion.text_processor import fix_squished_dates
 from app.retrieval.reranker import has_word_match, normalize_words, rerank_chunks
 from app.retrieval.semantic_search import retrieve_relevant_chunks
 from app.retrieval.vector_store import VectorStore
@@ -170,7 +171,7 @@ def _clean_llm_output(text: str) -> str:
         if re.match(r"^\*{0,2}sources?\s*:", stripped, flags=re.IGNORECASE):
             continue
         lines.append(line)
-    return "\n".join(lines).strip()
+    return fix_squished_dates("\n".join(lines).strip())
 
 
 def _refuse_answer(question: str, save_history: bool) -> Dict:
@@ -222,8 +223,7 @@ def answer_question(
         if not answer or NO_CONTEXT_MESSAGE.lower() in answer.lower():
             return _refuse_answer(cleaned_question, save_history)
         cited_chunks = [c for c in reranked if c["source"].lower() in answer.lower()]
-        if cited_chunks:
-            reranked = cited_chunks
+        reranked = cited_chunks if cited_chunks else reranked[:3]
         answer = _clean_llm_output(answer)
     else:
         answer = build_extractive_answer(search_query, reranked, all_chunks=vector_store.chunks)

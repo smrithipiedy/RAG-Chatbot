@@ -1,12 +1,13 @@
 import { useRef, useState } from "react";
-import { NotebookLogoIcon, RefreshIcon, TrashIcon, UploadIcon } from "./Icons";
+import { getDocumentUrl } from "../api/ragClient";
+import { ExternalLinkIcon, NotebookLogoIcon, RefreshIcon, TrashIcon, UploadIcon } from "./Icons";
 
-const FILE_TYPE_META = {
-  ".pdf": { label: "PDF", className: "badge-pdf" },
-  ".docx": { label: "DOCX", className: "badge-docx" },
-  ".txt": { label: "TXT", className: "badge-txt" },
-  ".xlsx": { label: "XLSX", className: "badge-xlsx" },
-  ".xls": { label: "XLS", className: "badge-xlsx" },
+const FILE_LABELS = {
+  ".pdf": "PDF",
+  ".docx": "DOCX",
+  ".txt": "TXT",
+  ".xlsx": "XLSX",
+  ".xls": "XLS",
 };
 
 export default function DocumentBinder({
@@ -14,28 +15,49 @@ export default function DocumentBinder({
   documents,
   isUploading,
   isReindexing,
-  deletingFile,
   onUploadFiles,
-  onDeleteDocument,
+  onDeleteDocumentsBatch,
   onReindex,
 }) {
   const [isDragging, setIsDragging] = useState(false);
+  const [selectedFiles, setSelectedFiles] = useState([]);
   const fileInputRef = useRef(null);
 
-  const handleFiles = (fileList) => {
-    if (!fileList || fileList.length === 0) return;
-    onUploadFiles(fileList);
+  const visibleSelected = selectedFiles.filter((name) =>
+    documents.some((d) => d.filename === name)
+  );
+  const allSelected =
+    documents.length > 0 && visibleSelected.length === documents.length;
+
+  const toggleSelect = (filename) => {
+    setSelectedFiles((prev) =>
+      prev.includes(filename)
+        ? prev.filter((item) => item !== filename)
+        : [...prev, filename]
+    );
+  };
+
+  const toggleSelectAll = () => {
+    setSelectedFiles(allSelected ? [] : documents.map((d) => d.filename));
+  };
+
+  const handleBulkDelete = () => {
+    if (visibleSelected.length === 0) return;
+    onDeleteDocumentsBatch(visibleSelected);
+    setSelectedFiles([]);
   };
 
   const handleDrop = (e) => {
     e.preventDefault();
     setIsDragging(false);
-    handleFiles(e.dataTransfer.files);
+    if (e.dataTransfer.files?.length) {
+      onUploadFiles(e.dataTransfer.files);
+    }
   };
 
   return (
-    <aside className="binder-panel">
-      <div className="binder-header">
+    <aside className="sidebar-panel">
+      <div className="sidebar-header">
         <div className="brand-row">
           <span className="brand-icon">
             <NotebookLogoIcon />
@@ -50,7 +72,7 @@ export default function DocumentBinder({
         </div>
       </div>
 
-      <div className="binder-content">
+      <div className="sidebar-content">
         <div
           className={`upload-zone ${isDragging ? "dragging" : ""}`}
           onDragOver={(e) => {
@@ -60,7 +82,6 @@ export default function DocumentBinder({
           onDragLeave={() => setIsDragging(false)}
           onDrop={handleDrop}
         >
-          <span className="washi-tape upload-tape" aria-hidden="true" />
           <input
             ref={fileInputRef}
             type="file"
@@ -68,11 +89,10 @@ export default function DocumentBinder({
             accept=".pdf,.docx,.txt,.xlsx,.xls"
             className="sr-only"
             onChange={(e) => {
-              handleFiles(e.target.files);
+              if (e.target.files?.length) onUploadFiles(e.target.files);
               e.target.value = "";
             }}
           />
-          <div className="upload-title">Import Documents</div>
           <button
             type="button"
             className="upload-btn"
@@ -80,56 +100,81 @@ export default function DocumentBinder({
             onClick={() => fileInputRef.current?.click()}
           >
             <UploadIcon />
-            <span>{isUploading ? "Uploading..." : "Upload Files"}</span>
+            <span>{isUploading ? "Uploading..." : "Upload documents"}</span>
           </button>
-          <div className="format-pills">
-            <span className="format-pill badge-pdf">PDF</span>
-            <span className="format-pill badge-docx">DOCX</span>
-            <span className="format-pill badge-txt">TXT</span>
-            <span className="format-pill badge-xlsx">XLSX</span>
-          </div>
+          <div className="format-hint">PDF · DOCX · TXT · XLSX</div>
         </div>
 
-        <div className="section-label">
-          Indexed Documents ({documents.length})
+        <div className="section-row">
+          <span className="section-label">
+            Knowledge Base ({documents.length})
+          </span>
+          {documents.length > 1 && (
+            <button
+              type="button"
+              className="select-all-btn"
+              onClick={toggleSelectAll}
+            >
+              {allSelected ? "Unselect all" : "Select all"}
+            </button>
+          )}
         </div>
+
+        {visibleSelected.length > 0 && (
+          <div className="bulk-action-bar">
+            <span>{visibleSelected.length} selected</span>
+            <button
+              type="button"
+              className="bulk-delete-btn"
+              onClick={handleBulkDelete}
+            >
+              <TrashIcon />
+              <span>Delete ({visibleSelected.length})</span>
+            </button>
+          </div>
+        )}
 
         <div className="doc-list">
           {documents.length === 0 ? (
-            <div className="empty-binder-note">
+            <div className="empty-vault-note">
               No documents indexed yet. Upload PDF, DOCX, TXT, or Excel files above.
             </div>
           ) : (
             documents.map((doc) => {
-              const meta = FILE_TYPE_META[doc.file_type] || {
-                label: "FILE",
-                className: "badge-txt",
-              };
-              const isDeleting = deletingFile === doc.filename;
+              const label = FILE_LABELS[doc.file_type] || "FILE";
+              const isChecked = visibleSelected.includes(doc.filename);
               return (
-                <div key={doc.filename} className={`doc-card ${meta.className}`}>
-                  <div className="doc-card-accent" />
+                <div
+                  key={doc.filename}
+                  className={`doc-card ${isChecked ? "selected" : ""}`}
+                >
+                  <input
+                    type="checkbox"
+                    className="doc-checkbox"
+                    checked={isChecked}
+                    aria-label={`Select ${doc.filename}`}
+                    onChange={() => toggleSelect(doc.filename)}
+                  />
                   <div className="doc-card-body">
-                    <div className="doc-name" title={doc.filename}>
-                      {doc.filename}
-                    </div>
-                    <div className="doc-meta">
-                      <span className={`doc-type-tag ${meta.className}`}>
-                        {meta.label}
+                    <div className="doc-top-meta">
+                      <span className="doc-type-tag">{label}</span>
+                      <span className="doc-chunks">
+                        {doc.chunk_count === 0
+                          ? "Indexing..."
+                          : `${doc.chunk_count} ${doc.chunk_count === 1 ? "chunk" : "chunks"}`}
                       </span>
-                      <span>{doc.chunk_count} chunks</span>
                     </div>
+                    <a
+                      className="doc-name-link"
+                      href={getDocumentUrl(doc.filename)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={`Open ${doc.filename}`}
+                    >
+                      <span className="doc-name">{doc.filename}</span>
+                      <ExternalLinkIcon />
+                    </a>
                   </div>
-                  <button
-                    type="button"
-                    className="doc-delete-btn"
-                    title={`Delete ${doc.filename}`}
-                    aria-label={`Delete ${doc.filename}`}
-                    disabled={isDeleting}
-                    onClick={() => onDeleteDocument(doc.filename)}
-                  >
-                    <TrashIcon />
-                  </button>
                 </div>
               );
             })

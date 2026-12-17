@@ -6,6 +6,25 @@ Cleans raw extracted text by removing extra spaces, blank lines, and messy chara
 import re
 
 
+MONTHS_PATTERN = (
+    r"January|February|March|April|May|June|July|August|September|October|November|December"
+    r"|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec"
+)
+
+
+def fix_squished_dates(text: str) -> str:
+    """Normalize PDF/LLM date spacing (e.g. 'July12026' or 'July 1 2026' -> 'July 1, 2026')."""
+    # Replace narrow/non-breaking spaces that make digits look squished
+    text = text.replace("\u202f", " ").replace("\u00a0", " ")
+    text = re.sub(
+        rf"\b({MONTHS_PATTERN})\s*(\d{{1,2}})\s*,?\s*(\d{{4}})\b",
+        r"\1 \2, \3",
+        text,
+    )
+    text = re.sub(rf"\b({MONTHS_PATTERN})\s*(\d{{4}})\b", r"\1 \2", text)
+    return text
+
+
 def clean_text(text: str) -> str:
     """Normalize whitespace and remove unnecessary characters from raw text."""
     if not text:
@@ -23,4 +42,5 @@ def clean_text(text: str) -> str:
     # Join wrapped lines inside paragraphs (newline after word/comma followed by lowercase)
     text = re.sub(r"(?<=[a-zA-Z0-9,])\n(?=[a-z(])", " ", text)
 
+    text = fix_squished_dates(text)
     return text.strip()

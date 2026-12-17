@@ -5,6 +5,7 @@ Converts text chunks and user queries into numerical vectors using Sentence Tran
 
 from typing import List
 import numpy as np
+import torch
 from sentence_transformers import SentenceTransformer
 
 from app.config import EMBEDDING_MODEL
@@ -36,11 +37,27 @@ def generate_embeddings(texts: List[str], is_query: bool = False) -> np.ndarray:
         texts = [f"Represent this sentence for searching relevant passages: {t}" for t in texts]
 
     model = get_embedding_model()
-    vectors = model.encode(
-        texts,
-        normalize_embeddings=True,
-        convert_to_numpy=True,
-        batch_size=64,
-        show_progress_bar=False,
-    )
+    with torch.inference_mode():
+        if len(texts) > 8:
+            # Sort by length to minimize transformer padding on CPU, then restore original order
+            order = sorted(range(len(texts)), key=lambda i: len(texts[i]))
+            sorted_texts = [texts[i] for i in order]
+            sorted_vecs = model.encode(
+                sorted_texts,
+                normalize_embeddings=True,
+                convert_to_numpy=True,
+                batch_size=64,
+                show_progress_bar=False,
+            )
+            vectors = np.empty_like(sorted_vecs)
+            for pos, orig_idx in enumerate(order):
+                vectors[orig_idx] = sorted_vecs[pos]
+        else:
+            vectors = model.encode(
+                texts,
+                normalize_embeddings=True,
+                convert_to_numpy=True,
+                batch_size=64,
+                show_progress_bar=False,
+            )
     return np.asarray(vectors, dtype="float32")

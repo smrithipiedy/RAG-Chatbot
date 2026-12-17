@@ -80,9 +80,16 @@ class VectorStore:
 
     def remove_source(self, source_name: str) -> None:
         """Remove all chunks for `source_name` without re-embedding remaining documents."""
+        self.remove_sources([source_name])
+
+    def remove_sources(self, source_names: List[str]) -> None:
+        """Remove all chunks for `source_names` in a single pass without re-embedding."""
+        if not source_names:
+            return
         if self.index is None and not self.load():
             return
-        keep_indices = [i for i, c in enumerate(self.chunks) if c.get("source") != source_name]
+        targets = set(source_names)
+        keep_indices = [i for i, c in enumerate(self.chunks) if c.get("source") not in targets]
         if len(keep_indices) == len(self.chunks):
             return
         if not keep_indices:

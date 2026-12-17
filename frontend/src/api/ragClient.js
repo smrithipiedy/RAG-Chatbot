@@ -40,10 +40,16 @@ export function uploadDocuments(fileList) {
   });
 }
 
-export function deleteDocument(filename) {
-  return request(`/documents/${encodeURIComponent(filename)}`, {
-    method: "DELETE",
+export function deleteDocumentsBatch(filenames) {
+  return request("/documents/delete-batch", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ filenames }),
   });
+}
+
+export function getDocumentUrl(filename) {
+  return `${API_BASE}/documents/${encodeURIComponent(filename)}/file`;
 }
 
 export function askQuestion(question) {

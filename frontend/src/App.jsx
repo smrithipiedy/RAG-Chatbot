@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   askQuestion,
-  deleteDocument,
+  deleteDocumentsBatch,
   fetchDocuments,
   fetchHealth,
   triggerReindex,
@@ -14,12 +14,12 @@ import NotebookPage from "./components/NotebookPage";
 export default function App() {
   const [isOnline, setIsOnline] = useState(false);
   const [documents, setDocuments] = useState([]);
+  const [isIndexingBg, setIsIndexingBg] = useState(false);
   const [messages, setMessages] = useState([]);
   const [selectedCitation, setSelectedCitation] = useState(null);
   const [isAsking, setIsAsking] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [isReindexing, setIsReindexing] = useState(false);
-  const [deletingFile, setDeletingFile] = useState(null);
   const [toast, setToast] = useState(null);
 
   const showToast = useCallback((text, type = "info") => {
@@ -35,6 +35,7 @@ export default function App() {
       setIsOnline(true);
       const docsRes = await fetchDocuments();
       setDocuments(docsRes.documents || []);
+      setIsIndexingBg(Boolean(docsRes.is_indexing));
     } catch {
       setIsOnline(false);
     }
@@ -42,43 +43,44 @@ export default function App() {
 
   useEffect(() => {
     refreshData();
-    const timer = setInterval(refreshData, 15000);
+    const timer = setInterval(refreshData, isIndexingBg ? 1500 : 15000);
     return () => clearInterval(timer);
-  }, [refreshData]);
+  }, [refreshData, isIndexingBg]);
 
   const handleUploadFiles = async (fileList) => {
     setIsUploading(true);
     try {
       const res = await uploadDocuments(fileList);
+      setIsIndexingBg(true);
       await refreshData();
       showToast(
-        `Added ${res.uploaded.length} file(s) · ${res.chunks_created} chunks indexed.`,
+        `Uploaded ${res.uploaded.length} file(s). Indexing...`,
         "success"
       );
     } catch (err) {
+      await refreshData();
       showToast(err.message || "Failed to upload files.", "error");
     } finally {
       setIsUploading(false);
     }
   };
 
-  const handleDeleteDocument = async (filename) => {
+  const handleDeleteDocumentsBatch = async (filenames) => {
+    if (!filenames.length) return;
     const previousDocs = documents;
-    setDeletingFile(filename);
-    // Optimistically remove immediately from the UI
-    setDocuments((prev) => prev.filter((doc) => doc.filename !== filename));
-    if (selectedCitation?.source === filename) {
+    const targetSet = new Set(filenames);
+
+    setDocuments((prev) => prev.filter((doc) => !targetSet.has(doc.filename)));
+    if (selectedCitation && targetSet.has(selectedCitation.source)) {
       setSelectedCitation(null);
     }
 
     try {
-      await deleteDocument(filename);
-      showToast(`Removed "${filename}".`, "info");
+      await deleteDocumentsBatch(filenames);
+      showToast(`Removed ${filenames.length} document(s).`, "info");
     } catch (err) {
       setDocuments(previousDocs);
-      showToast(err.message || "Failed to delete document.", "error");
-    } finally {
-      setDeletingFile(null);
+      showToast(err.message || "Failed to delete documents.", "error");
     }
   };
 
@@ -129,36 +131,31 @@ export default function App() {
   };
 
   return (
-    <div className="desk-surface">
+    <>
       {toast && (
         <div className={`toast-note toast-${toast.type}`} role="status">
           {toast.text}
         </div>
       )}
 
-      <div className={`notebook-frame ${selectedCitation ? "with-inspector" : ""}`}>
-        <div className="page-flags" aria-hidden="true">
-          <span className="page-flag flag-rose" />
-          <span className="page-flag flag-gold" />
-          <span className="page-flag flag-sky" />
-          <span className="page-flag flag-mint" />
-        </div>
+      <div className={`workspace-shell ${selectedCitation ? "with-inspector" : ""}`}>
         <DocumentBinder
           isOnline={isOnline}
           documents={documents}
           isUploading={isUploading}
           isReindexing={isReindexing}
-          deletingFile={deletingFile}
           onUploadFiles={handleUploadFiles}
-          onDeleteDocument={handleDeleteDocument}
+          onDeleteDocumentsBatch={handleDeleteDocumentsBatch}
           onReindex={handleReindex}
         />
 
         <NotebookPage
           messages={messages}
           isAsking={isAsking}
+          isUploading={isUploading}
           selectedCitation={selectedCitation}
           onSendQuestion={handleSendQuestion}
+          onUploadFiles={handleUploadFiles}
           onClearChat={handleClearChat}
           onSelectCitation={(src) =>
             setSelectedCitation((prev) =>
@@ -179,6 +176,6 @@ export default function App() {
           />
         )}
       </div>
-    </div>
+    </>
   );
 }

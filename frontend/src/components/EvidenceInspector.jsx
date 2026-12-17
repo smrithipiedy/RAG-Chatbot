@@ -1,49 +1,86 @@
-import { CloseIcon, PaperclipIcon, PushpinIcon } from "./Icons";
+import { useState } from "react";
+import { getDocumentUrl } from "../api/ragClient";
+import { CheckIcon, CloseIcon, CopyIcon, ExternalLinkIcon } from "./Icons";
+
+function getFileLabel(filename = "") {
+  const parts = filename.split(".");
+  return parts.length > 1 ? parts.pop().toUpperCase() : "DOC";
+}
 
 export default function EvidenceInspector({ citation, onClose }) {
+  const [copied, setCopied] = useState(false);
   if (!citation) return null;
 
-  const matchPercent = Math.min(100, Math.max(0, Math.round((citation.score || 0) * 100)));
+  const matchPercent = Math.min(
+    100,
+    Math.max(0, Math.round((citation.score || 0) * 100))
+  );
+
+  const handleCopyExcerpt = async () => {
+    try {
+      await navigator.clipboard.writeText(citation.excerpt || "");
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  };
 
   return (
     <aside className="inspector-panel">
-      <div className="index-card">
-        <div className="pushpin-pin" aria-hidden="true">
-          <PushpinIcon />
+      <div className="inspector-header">
+        <div>
+          <h2 className="inspector-title">Source Evidence</h2>
+          <p className="inspector-subtitle">Retrieved passage verification</p>
         </div>
-        <div className="paperclip-pin" aria-hidden="true">
-          <PaperclipIcon />
+        <button
+          type="button"
+          className="inspector-close"
+          aria-label="Close source evidence"
+          onClick={onClose}
+        >
+          <CloseIcon />
+        </button>
+      </div>
+
+      <div className="evidence-meta-card">
+        <div className="evidence-file-row">
+          <span className="evidence-type-pill">{getFileLabel(citation.source)}</span>
+          <span className="chunk-pill">Chunk #{citation.chunk_index}</span>
         </div>
 
-        <div className="inspector-header">
-          <h2 className="inspector-title">Evidence Inspector</h2>
-          <button
-            type="button"
-            className="inspector-close"
-            aria-label="Close inspector"
-            onClick={onClose}
-          >
-            <CloseIcon />
+        <a
+          className="inspector-source-link"
+          href={getDocumentUrl(citation.source)}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={`Open ${citation.source}`}
+        >
+          <span>{citation.source}</span>
+          <ExternalLinkIcon />
+        </a>
+
+        <div className="match-header">
+          <span className="match-caption">Relevance</span>
+          <span className="match-label">{matchPercent}% Match</span>
+        </div>
+        <div className="match-bar-track">
+          <div
+            className="match-bar-fill"
+            style={{ width: `${matchPercent}%` }}
+          />
+        </div>
+      </div>
+
+      <div className="quote-card">
+        <div className="quote-header">
+          <span className="quote-label">Matched Excerpt</span>
+          <button type="button" className="quote-copy-btn" onClick={handleCopyExcerpt}>
+            {copied ? <CheckIcon /> : <CopyIcon />}
+            <span>{copied ? "Copied" : "Copy"}</span>
           </button>
         </div>
-
-        <div className="inspector-rule" />
-
-        <div className="inspector-meta-row">
-          <div>
-            <div className="inspector-label">Source Evidence</div>
-            <div className="inspector-source">{citation.source}</div>
-            <div className="inspector-chunk">Chunk #{citation.chunk_index}</div>
-          </div>
-          <div className="match-stamp">
-            <span className="match-pct">{matchPercent}%</span>
-            <span className="match-word">Match</span>
-          </div>
-        </div>
-
-        <div className="quote-card">
-          <p className="quote-text">&ldquo;{citation.excerpt}&rdquo;</p>
-        </div>
+        <p className="quote-text">&ldquo;{citation.excerpt}&rdquo;</p>
       </div>
     </aside>
   );

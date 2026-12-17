@@ -3,9 +3,11 @@ FastAPI Routes module.
 Exposes simple REST endpoints for ingesting documents, asking questions, and viewing history.
 """
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Dict, List, Optional
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from app.chatbot.response_generator import answer_question
@@ -19,6 +21,7 @@ from app.retrieval.vector_store import VectorStore
 
 router = APIRouter()
 vector_store = VectorStore()
+_indexing_state = {"is_indexing": False}
 
 
 class QuestionRequest(BaseModel):
@@ -38,34 +41,56 @@ class AnswerResponse(BaseModel):
     sources: List[SourceCitation]
 
 
-def run_ingestion(data_dir: Path = DATA_DIR) -> Dict:
-    """Run the full ingestion pipeline: Load -> Extract -> Clean -> Chunk -> Embed -> Store."""
-    documents_df = load_documents(data_dir)
-    if documents_df.empty:
+class BatchDeleteRequest(BaseModel):
+    filenames: List[str]
+
+
+def run_ingestion(data_dir: Path = DATA_DIR, force: bool = False) -> Dict:
+    """
+    Sync the vector index with `data_dir` incrementally.
+    Only new/unindexed files are extracted and embedded; deleted files are removed in milliseconds.
+    """
+    data_dir.mkdir(parents=True, exist_ok=True)
+    current_paths = [
+        p for p in sorted(data_dir.iterdir())
+        if p.is_file() and p.suffix.lower() in SUPPORTED_EXTENSIONS
+    ]
+    if not current_paths:
         vector_store.clear()
         save_indexed_documents({})
         return {"documents_indexed": 0, "chunks_created": 0}
 
-    chunks = create_chunks_from_dataframe(documents_df)
-    texts = [chunk["text"] for chunk in chunks]
-    embeddings = generate_embeddings(texts)
-
-    vector_store.build_and_save(chunks, embeddings)
-
-    # Track document metadata in SQLite
-    doc_counts: Dict[str, Dict] = {}
-    for _, row in documents_df.iterrows():
-        filename = row["filename"]
-        doc_chunks = sum(1 for c in chunks if c["source"] == filename)
-        doc_counts[filename] = {
-            "file_type": row["file_type"],
-            "chunk_count": doc_chunks,
+    if force or (vector_store.index is None and not vector_store.load()):
+        documents_df = load_documents(data_dir)
+        if documents_df.empty:
+            vector_store.clear()
+            save_indexed_documents({})
+            return {"documents_indexed": 0, "chunks_created": 0}
+        chunks = create_chunks_from_dataframe(documents_df)
+        embeddings = generate_embeddings([c["text"] for c in chunks])
+        vector_store.build_and_save(chunks, embeddings)
+        _sync_sqlite_documents_from_chunks()
+        return {
+            "documents_indexed": len(documents_df),
+            "chunks_created": len(chunks),
         }
-    save_indexed_documents(doc_counts)
+
+    current_names = {p.name for p in current_paths}
+    existing_names = {c.get("source") for c in vector_store.chunks}
+
+    removed_names = [name for name in existing_names if name and name not in current_names]
+    if removed_names:
+        vector_store.remove_sources(removed_names)
+
+    missing_paths = [p for p in current_paths if p.name not in existing_names]
+    if missing_paths:
+        _index_uploaded_files(missing_paths)
+    else:
+        _sync_sqlite_documents_from_chunks()
 
     return {
-        "documents_indexed": len(documents_df),
-        "chunks_created": len(chunks),
+        "documents_indexed": len(current_paths),
+        "chunks_created": len(vector_store.chunks),
     }
 
 
@@ -101,12 +126,25 @@ def ask_question(payload: QuestionRequest):
 
 @router.get("/documents")
 def get_documents():
-    """List all indexed documents stored in SQLite."""
-    return {"documents": list_indexed_documents()}
+    """List all indexed documents stored in SQLite along with indexing status."""
+    return {
+        "documents": list_indexed_documents(),
+        "is_indexing": _indexing_state["is_indexing"],
+    }
 
 
-def _sync_sqlite_documents_from_chunks() -> None:
-    """Sync the SQLite `documents` table directly from the current `vector_store.chunks`."""
+@router.get("/documents/{filename}/file")
+def open_document_file(filename: str):
+    """Serve an uploaded document inline so the user can view/download it from the UI."""
+    safe_name = Path(filename).name
+    target = DATA_DIR / safe_name
+    if not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail=f"Document '{safe_name}' not found.")
+    return FileResponse(path=target, filename=safe_name, content_disposition_type="inline")
+
+
+def _sync_sqlite_documents_from_chunks(pending_paths: Optional[List[Path]] = None) -> None:
+    """Sync SQLite `documents` from `vector_store.chunks` plus any files still being indexed."""
     doc_counts: Dict[str, Dict] = {}
     for chunk in vector_store.chunks:
         src = chunk["source"]
@@ -116,15 +154,62 @@ def _sync_sqlite_documents_from_chunks() -> None:
                 "chunk_count": 0,
             }
         doc_counts[src]["chunk_count"] += 1
+
+    if pending_paths:
+        for path in pending_paths:
+            if path.name not in doc_counts:
+                doc_counts[path.name] = {
+                    "file_type": path.suffix.lower(),
+                    "chunk_count": 0,
+                }
     save_indexed_documents(doc_counts)
 
 
+def _index_uploaded_files(file_paths: List[Path]) -> None:
+    """Extract, chunk, embed, and add newly uploaded files incrementally to FAISS + SQLite."""
+    _indexing_state["is_indexing"] = True
+    try:
+        saved_names = [p.name for p in file_paths]
+        vector_store.remove_sources(saved_names)
+
+        def _extract_record(path: Path) -> Optional[Dict]:
+            try:
+                raw_text = extract_text(path)
+            except Exception:
+                return None
+            if not raw_text.strip():
+                return None
+            return {
+                "filename": path.name,
+                "filepath": str(path),
+                "file_type": path.suffix.lower(),
+                "text": raw_text,
+            }
+
+        with ThreadPoolExecutor(max_workers=min(4, len(file_paths))) as pool:
+            records = [r for r in pool.map(_extract_record, file_paths) if r is not None]
+
+        # Index in small file batches so chunk counts appear progressively and never disappear
+        for record in records:
+            new_chunks = create_chunks_from_records([record])
+            if new_chunks:
+                new_embeddings = generate_embeddings([c["text"] for c in new_chunks])
+                vector_store.add_chunks(new_chunks, new_embeddings)
+            _sync_sqlite_documents_from_chunks(pending_paths=file_paths)
+    finally:
+        _indexing_state["is_indexing"] = False
+        _sync_sqlite_documents_from_chunks()
+
+
 @router.post("/upload")
-async def upload_documents(files: List[UploadFile] = File(...)):
-    """Upload PDF, DOCX, TXT, or Excel documents and incrementally index only the new files."""
+async def upload_documents(
+    background_tasks: BackgroundTasks,
+    files: List[UploadFile] = File(...),
+):
+    """Save uploaded files immediately, register them in SQLite, and index in the background."""
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    saved_paths: List[Path] = []
     saved_files: List[str] = []
-    new_records: List[Dict] = []
 
     for upload in files:
         safe_name = Path(upload.filename or "").name
@@ -136,34 +221,16 @@ async def upload_documents(files: List[UploadFile] = File(...)):
             )
         target = DATA_DIR / safe_name
         target.write_bytes(await upload.read())
+        saved_paths.append(target)
         saved_files.append(safe_name)
 
-        # Remove old chunks if overwriting an existing file
-        vector_store.remove_source(safe_name)
-        raw_text = extract_text(target)
-        if raw_text.strip():
-            new_records.append(
-                {
-                    "filename": safe_name,
-                    "filepath": str(target),
-                    "file_type": suffix,
-                    "text": raw_text,
-                }
-            )
-
-    new_chunks: List[Dict] = []
-    if new_records:
-        new_chunks = create_chunks_from_records(new_records)
-        if new_chunks:
-            new_embeddings = generate_embeddings([c["text"] for c in new_chunks])
-            vector_store.add_chunks(new_chunks, new_embeddings)
-
-    _sync_sqlite_documents_from_chunks()
+    _indexing_state["is_indexing"] = True
+    _sync_sqlite_documents_from_chunks(pending_paths=saved_paths)
+    background_tasks.add_task(_index_uploaded_files, saved_paths)
     return {
-        "message": "Upload and incremental indexing completed.",
+        "message": "Files uploaded. Indexing in background.",
         "uploaded": saved_files,
-        "documents_indexed": len(saved_files),
-        "chunks_created": len(new_chunks),
+        "is_indexing": True,
     }
 
 
@@ -180,6 +247,29 @@ def delete_document(filename: str):
     _sync_sqlite_documents_from_chunks()
     return {
         "message": f"Deleted '{safe_name}'.",
+        "documents_indexed": len(list_indexed_documents()),
+        "chunks_created": len(vector_store.chunks),
+    }
+
+
+@router.post("/documents/delete-batch")
+def delete_documents_batch(payload: BatchDeleteRequest):
+    """Delete multiple documents in one pass without re-embedding remaining files."""
+    removed: List[str] = []
+    for raw_name in payload.filenames:
+        safe_name = Path(raw_name).name
+        target = DATA_DIR / safe_name
+        if target.exists() and target.is_file():
+            target.unlink()
+            removed.append(safe_name)
+
+    if removed:
+        vector_store.remove_sources(removed)
+        _sync_sqlite_documents_from_chunks()
+
+    return {
+        "message": f"Deleted {len(removed)} document(s).",
+        "removed": removed,
         "documents_indexed": len(list_indexed_documents()),
         "chunks_created": len(vector_store.chunks),
     }

@@ -1,30 +1,45 @@
 /**
- * Parses inline **bold** segments into an array of { text, bold } tokens.
+ * Parses inline Markdown links [label](url), bare URLs, **bold**, and `code`
+ * into structured tokens for safe React rendering.
  */
 export function parseInlineTokens(line) {
   const cleaned = line.replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, "$1");
   const tokens = [];
-  const regex = /\*\*(.+?)\*\*/g;
+  const pattern =
+    /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]+)|\*\*(.+?)\*\*|`([^`]+)`/g;
   let lastIndex = 0;
   let match;
 
-  while ((match = regex.exec(cleaned)) !== null) {
+  while ((match = pattern.exec(cleaned)) !== null) {
     if (match.index > lastIndex) {
-      tokens.push({ text: cleaned.slice(lastIndex, match.index), bold: false });
+      tokens.push({ type: "text", text: cleaned.slice(lastIndex, match.index) });
     }
-    tokens.push({ text: match[1], bold: true });
-    lastIndex = regex.lastIndex;
+
+    if (match[1] && match[2]) {
+      tokens.push({ type: "link", text: match[1], href: match[2] });
+    } else if (match[3]) {
+      const url = match[3].replace(/[.,;:!?)]+$/, "");
+      const trailing = match[3].slice(url.length);
+      tokens.push({ type: "link", text: url, href: url });
+      if (trailing) tokens.push({ type: "text", text: trailing });
+    } else if (match[4]) {
+      tokens.push({ type: "bold", text: match[4] });
+    } else if (match[5]) {
+      tokens.push({ type: "code", text: match[5] });
+    }
+
+    lastIndex = pattern.lastIndex;
   }
 
   if (lastIndex < cleaned.length) {
-    tokens.push({ text: cleaned.slice(lastIndex), bold: false });
+    tokens.push({ type: "text", text: cleaned.slice(lastIndex) });
   }
   return tokens;
 }
 
 /**
  * Converts an answer string into structured blocks:
- * { type: "title" | "subtitle" | "list" | "ordered_list" | "paragraph", ... }
+ * { type: "title" | "subtitle" | "list" | "ordered_list" | "table" | "paragraph", ... }
  */
 export function parseAnswerBlocks(answer) {
   if (!answer) return [];
@@ -32,6 +47,7 @@ export function parseAnswerBlocks(answer) {
   const blocks = [];
   let listType = null;
   let listItems = [];
+  let tableRows = [];
 
   const flushList = () => {
     if (listItems.length > 0) {
@@ -41,12 +57,37 @@ export function parseAnswerBlocks(answer) {
     }
   };
 
+  const flushTable = () => {
+    if (tableRows.length === 0) return;
+    const splitRow = (row) =>
+      row
+        .replace(/^\|/, "")
+        .replace(/\|$/, "")
+        .split("|")
+        .map((c) => c.trim());
+    const headers = splitRow(tableRows[0]);
+    const bodyRows = tableRows
+      .slice(1)
+      .filter((r) => !/^\|?[\s:-]+\|[\s|:-]*$/.test(r))
+      .map(splitRow);
+    blocks.push({ type: "table", headers, rows: bodyRows });
+    tableRows = [];
+  };
+
   for (const rawLine of lines) {
     const line = rawLine.trim();
     if (!line || /^-{3,}$/.test(line)) {
       flushList();
+      flushTable();
       continue;
     }
+
+    if (line.startsWith("|") && line.endsWith("|")) {
+      flushList();
+      tableRows.push(line);
+      continue;
+    }
+    flushTable();
 
     if (line.startsWith("- ") || line.startsWith("• ") || line.startsWith("* ")) {
       if (listType && listType !== "list") flushList();
@@ -57,7 +98,6 @@ export function parseAnswerBlocks(answer) {
 
     if (/^\d+\.\s+/.test(line)) {
       const text = line.replace(/^\d+\.\s+/, "").trim();
-      // Treat standalone numbered bold lines like "1. **Section Title**" as subtitles
       if (/^\*\*[^*]+\*\*$/.test(text)) {
         flushList();
         blocks.push({ type: "subtitle", text: text.slice(2, -2) });
@@ -83,5 +123,6 @@ export function parseAnswerBlocks(answer) {
   }
 
   flushList();
+  flushTable();
   return blocks;
 }

@@ -63,7 +63,7 @@ export default function DocumentBinder({
             <NotebookLogoIcon />
           </span>
           <div>
-            <h1 className="brand-title">RAG Chatbot</h1>
+            <h1 className="brand-title">RAGVerse</h1>
             <div className="status-line">
               <span className={`status-dot ${isOnline ? "online" : "offline"}`} />
               <span>{isOnline ? "Connected" : "Backend Offline"}</span>

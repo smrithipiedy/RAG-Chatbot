@@ -14,7 +14,7 @@ COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app/ ./app/
-COPY data/documents/ ./data/documents/
+RUN mkdir -p ./data/documents
 COPY --from=frontend-builder /build/dist ./frontend/dist
 
 EXPOSE 8000

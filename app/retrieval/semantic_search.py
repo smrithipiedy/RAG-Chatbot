@@ -10,7 +10,7 @@ from typing import Dict, List
 from app.chatbot.llm import is_llm_configured
 from app.config import MIN_SIMILARITY_SCORE, TOP_K
 from app.retrieval.embeddings import generate_embeddings
-from app.retrieval.reranker import has_word_match, normalize_words
+from app.retrieval.reranker import has_word_match, normalize_words, rerank_chunks
 from app.retrieval.vector_store import VectorStore
 
 
@@ -84,6 +84,9 @@ def _select_diverse_chunks(
 
     if not by_source:
         return []
+
+    for src in by_source:
+        by_source[src] = rerank_chunks(query, by_source[src])
 
     # Sort sources by their highest-scoring chunk first
     ordered_sources = sorted(

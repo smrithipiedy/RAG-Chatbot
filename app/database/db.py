@@ -6,9 +6,11 @@ Stores ingested document metadata and chat Q&A history using standard SQL.
 import json
 import sqlite3
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Set
 
 from app.config import DB_PATH
+
+_initialized_dbs: Set[Path] = set()
 
 
 def get_connection(db_path: Path = DB_PATH) -> sqlite3.Connection:
@@ -22,7 +24,10 @@ def get_connection(db_path: Path = DB_PATH) -> sqlite3.Connection:
 
 def init_db(db_path: Path = DB_PATH) -> None:
     """Create the `documents` and `chat_history` tables if they do not exist."""
-    with get_connection(db_path) as conn:
+    resolved = Path(db_path).resolve()
+    if resolved in _initialized_dbs and resolved.exists():
+        return
+    with get_connection(resolved) as conn:
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS documents (
@@ -46,6 +51,7 @@ def init_db(db_path: Path = DB_PATH) -> None:
             """
         )
         conn.commit()
+    _initialized_dbs.add(resolved)
 
 
 def save_indexed_documents(doc_counts: Dict[str, Dict], db_path: Path = DB_PATH) -> None:

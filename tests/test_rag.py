@@ -367,3 +367,36 @@ def test_llm_refusal_clears_sources(tmp_path: Path, monkeypatch):
     )
     assert result["answer"] == NO_CONTEXT_MESSAGE
     assert result["sources"] == []
+
+
+def test_session_isolation_keeps_user_files_private(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr("app.api.routes.DATA_DIR", tmp_path / "documents")
+    from app.api import routes
+
+    routes._sessions.clear()
+    client = TestClient(app)
+
+    # User A uploads a private file
+    upload_res = client.post(
+        "/upload",
+        headers={"X-Session-Id": "user-alpha"},
+        files=[("files", ("secret_a.txt", b"Alpha project budget is 90000 USD.", "text/plain"))],
+    )
+    assert upload_res.status_code == 200
+
+    # User A sees secret_a.txt; User B sees 0 documents and cannot open User A's file
+    docs_a = client.get("/documents", headers={"X-Session-Id": "user-alpha"}).json()["documents"]
+    docs_b = client.get("/documents", headers={"X-Session-Id": "user-beta"}).json()["documents"]
+    assert [d["filename"] for d in docs_a] == ["secret_a.txt"]
+    assert docs_b == []
+
+    file_b = client.get("/documents/secret_a.txt/file", params={"session_id": "user-beta"})
+    assert file_b.status_code == 404
+
+    # User B asking about Alpha gets refused
+    ask_b = client.post(
+        "/ask",
+        headers={"X-Session-Id": "user-beta"},
+        json={"question": "What is the Alpha project budget?"},
+    ).json()
+    assert ask_b["answer"] == NO_CONTEXT_MESSAGE

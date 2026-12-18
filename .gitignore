@@ -15,6 +15,7 @@ __pycache__/
 .pytest_cache/
 
 # Generated database and vector index files
+data/sessions/
 data/rag_chatbot.db
 data/faiss_index.bin
 data/chunks.pkl

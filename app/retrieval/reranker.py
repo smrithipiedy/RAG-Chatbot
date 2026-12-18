@@ -38,15 +38,14 @@ def rerank_chunks(query: str, chunks: List[Dict]) -> List[Dict]:
     wants_number = any(p in query.lower() for p in ("how many", "how much", "percentage", "amount"))
     chunk_word_sets = [normalize_words(c["text"]) for c in chunks]
     num_chunks = len(chunks)
+    word_idf = {
+        word: math.log((num_chunks + 1) / (sum(1 for wset in chunk_word_sets if has_word_match(word, wset)) + 1)) + 1.0
+        for word in query_words
+    }
 
     reranked = []
     for chunk, words in zip(chunks, chunk_word_sets):
-        keyword_bonus = 0.0
-        for word in query_words:
-            if has_word_match(word, words):
-                doc_freq = sum(1 for wset in chunk_word_sets if has_word_match(word, wset))
-                idf = math.log((num_chunks + 1) / (doc_freq + 1)) + 1.0
-                keyword_bonus += 0.1 * idf
+        keyword_bonus = sum(0.1 * word_idf[word] for word in query_words if has_word_match(word, words))
         if wants_number and re.search(r"\d", chunk["text"]):
             keyword_bonus += 0.05
 

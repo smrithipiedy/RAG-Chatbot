@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { parseAnswerBlocks, parseInlineTokens } from "../utils/formatAnswer";
-import { CheckIcon, CopyIcon, PaperclipIcon, SendIcon, UploadIcon } from "./Icons";
+import { CheckIcon, CopyIcon, MenuIcon, PaperclipIcon, SendIcon, UploadIcon } from "./Icons";
 
 const STARTER_PROMPTS = [
   "Summarize the uploaded documents",
@@ -50,7 +50,9 @@ export default function NotebookPage({
   messages,
   isAsking,
   isUploading,
+  docCount,
   selectedCitation,
+  onOpenSidebar,
   onSendQuestion,
   onUploadFiles,
   onClearChat,
@@ -92,6 +94,15 @@ export default function NotebookPage({
   return (
     <main className="chat-main">
       <header className="chat-topbar">
+        <button
+          type="button"
+          className="mobile-menu-btn"
+          aria-label="Open Knowledge Base"
+          onClick={onOpenSidebar}
+        >
+          <MenuIcon />
+          <span>Docs ({docCount})</span>
+        </button>
         <button
           type="button"
           className="new-chat-btn"

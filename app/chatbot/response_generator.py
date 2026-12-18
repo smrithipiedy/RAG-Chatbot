@@ -16,7 +16,7 @@ from app.chatbot.llm import (
     stream_llm_answer,
 )
 from app.chatbot.prompt_builder import NO_CONTEXT_MESSAGE, build_rag_messages
-from app.chatbot.query_processor import build_vocabulary, process_query
+from app.chatbot.query_processor import process_query
 from app.config import MIN_SIMILARITY_SCORE, TOP_K
 from app.database.db import save_chat_turn
 from app.ingestion.text_processor import fix_squished_dates
@@ -46,14 +46,14 @@ def _rank_sentences(sentences: List[str], query_text: str) -> List[Tuple[str, fl
     query_words = normalize_words(query_text)
     sentence_word_sets = [normalize_words(s) for s in candidates]
     total = len(candidates)
+    word_idf = {
+        word: math.log((total + 1) / (sum(1 for wset in sentence_word_sets if has_word_match(word, wset)) + 1)) + 1.0
+        for word in query_words
+    }
 
     scored = []
     for idx, (sentence, words) in enumerate(zip(candidates, sentence_word_sets)):
-        kw_score = 0.0
-        for word in query_words:
-            if has_word_match(word, words):
-                freq = sum(1 for wset in sentence_word_sets if has_word_match(word, wset))
-                kw_score += math.log((total + 1) / (freq + 1)) + 1.0
+        kw_score = sum(word_idf[word] for word in query_words if has_word_match(word, words))
         total_score = kw_score + (1.5 if sentence.endswith((".", "!", "?")) else 0.0)
         scored.append((total_score, kw_score, idx, sentence))
 
@@ -186,6 +186,63 @@ def _refuse_answer(question: str, save_history: bool) -> Dict:
     return {"answer": NO_CONTEXT_MESSAGE, "sources": []}
 
 
+def _prepare_retrieval(
+    question: str,
+    vector_store: VectorStore,
+    top_k: int,
+    min_score: float,
+    chat_history: Optional[List[Dict]],
+    llm_active: bool,
+) -> Tuple[str, str, List[Dict], Optional[str]]:
+    """
+    Shared pre-generation pipeline: load store -> clean query -> contextualize ->
+    retrieve & rerank chunks. Returns (cleaned_question, search_query, reranked, early_message).
+    """
+    if not vector_store.chunks:
+        vector_store.load()
+
+    cleaned_question = process_query(question, vocabulary=vector_store.get_vocabulary())
+    if not cleaned_question:
+        return "", "", [], "Please enter a valid question."
+
+    if not vector_store.chunks:
+        return cleaned_question, cleaned_question, [], NO_CONTEXT_MESSAGE
+
+    search_query = (
+        contextualize_query(cleaned_question, chat_history)
+        if llm_active and chat_history
+        else cleaned_question
+    )
+
+    retrieved = retrieve_relevant_chunks(
+        search_query, vector_store=vector_store, top_k=top_k, min_score=min_score
+    )
+    if not retrieved and llm_active and not chat_history:
+        rewritten = contextualize_query(cleaned_question, force_rewrite=True)
+        if rewritten.lower() != search_query.lower():
+            search_query = rewritten
+            retrieved = retrieve_relevant_chunks(
+                search_query, vector_store=vector_store, top_k=top_k, min_score=min_score
+            )
+    if not retrieved:
+        return cleaned_question, search_query, [], NO_CONTEXT_MESSAGE
+
+    return cleaned_question, search_query, rerank_chunks(search_query, retrieved), None
+
+
+def _build_sources(reranked: List[Dict], search_query: str, answer: str) -> List[Dict]:
+    """Build citation dictionaries from reranked chunks."""
+    return [
+        {
+            "source": chunk["source"],
+            "chunk_index": chunk["chunk_index"],
+            "score": chunk["score"],
+            "excerpt": extract_relevant_excerpt(chunk["text"], search_query, answer),
+        }
+        for chunk in reranked
+    ]
+
+
 def answer_question(
     question: str,
     vector_store: VectorStore,
@@ -200,34 +257,14 @@ def answer_question(
     clean/correct query -> contextualize follow-ups -> retrieve & rerank ->
     generate structured Groq LLM answer (or extractive fallback) with citations.
     """
-    if not vector_store.chunks:
-        vector_store.load()
-
-    cleaned_question = process_query(question, vocabulary=vector_store.get_vocabulary())
-    if not cleaned_question:
-        return {"answer": "Please enter a valid question.", "sources": []}
-
     llm_active = use_llm and is_llm_configured()
-    search_query = (
-        contextualize_query(cleaned_question, chat_history)
-        if llm_active and chat_history
-        else cleaned_question
+    cleaned_question, search_query, reranked, early_msg = _prepare_retrieval(
+        question, vector_store, top_k, min_score, chat_history, llm_active
     )
-
-    retrieved = retrieve_relevant_chunks(
-        search_query, vector_store=vector_store, top_k=top_k, min_score=min_score
-    )
-    if not retrieved and llm_active and not chat_history:
-        rewritten = contextualize_query(cleaned_question, force_rewrite=True)
-        if rewritten.lower() != search_query.lower():
-            search_query = rewritten
-            retrieved = retrieve_relevant_chunks(
-                search_query, vector_store=vector_store, top_k=top_k, min_score=min_score
-            )
-    if not retrieved:
-        return _refuse_answer(cleaned_question, save_history)
-
-    reranked = rerank_chunks(search_query, retrieved)
+    if early_msg:
+        if early_msg == NO_CONTEXT_MESSAGE:
+            return _refuse_answer(cleaned_question, save_history)
+        return {"answer": early_msg, "sources": []}
 
     if llm_active:
         messages = build_rag_messages(cleaned_question, reranked, chat_history=chat_history)
@@ -240,16 +277,7 @@ def answer_question(
     else:
         answer = build_extractive_answer(search_query, reranked, all_chunks=vector_store.chunks)
 
-    sources = [
-        {
-            "source": chunk["source"],
-            "chunk_index": chunk["chunk_index"],
-            "score": chunk["score"],
-            "excerpt": extract_relevant_excerpt(chunk["text"], search_query, answer),
-        }
-        for chunk in reranked
-    ]
-
+    sources = _build_sources(reranked, search_query, answer)
     if save_history:
         save_chat_turn(cleaned_question, answer, sources)
 
@@ -264,36 +292,13 @@ def stream_answer_question(
     chat_history: Optional[List[Dict]] = None,
 ) -> Iterator[Dict]:
     """Stream answer tokens via SSE-ready dicts and emit final cleaned answer + sources."""
-    if not vector_store.chunks:
-        vector_store.load()
-
-    cleaned_question = process_query(question, vocabulary=vector_store.get_vocabulary())
-    if not cleaned_question:
-        yield {"type": "done", "answer": "Please enter a valid question.", "sources": []}
-        return
-
     llm_active = is_llm_configured()
-    search_query = (
-        contextualize_query(cleaned_question, chat_history)
-        if llm_active and chat_history
-        else cleaned_question
+    cleaned_question, search_query, reranked, early_msg = _prepare_retrieval(
+        question, vector_store, top_k, min_score, chat_history, llm_active
     )
-
-    retrieved = retrieve_relevant_chunks(
-        search_query, vector_store=vector_store, top_k=top_k, min_score=min_score
-    )
-    if not retrieved and llm_active and not chat_history:
-        rewritten = contextualize_query(cleaned_question, force_rewrite=True)
-        if rewritten.lower() != search_query.lower():
-            search_query = rewritten
-            retrieved = retrieve_relevant_chunks(
-                search_query, vector_store=vector_store, top_k=top_k, min_score=min_score
-            )
-    if not retrieved:
-        yield {"type": "done", "answer": NO_CONTEXT_MESSAGE, "sources": []}
+    if early_msg:
+        yield {"type": "done", "answer": early_msg, "sources": []}
         return
-
-    reranked = rerank_chunks(search_query, retrieved)
 
     if llm_active:
         messages = build_rag_messages(cleaned_question, reranked, chat_history=chat_history)
@@ -311,13 +316,4 @@ def stream_answer_question(
     else:
         answer = build_extractive_answer(search_query, reranked, all_chunks=vector_store.chunks)
 
-    sources = [
-        {
-            "source": chunk["source"],
-            "chunk_index": chunk["chunk_index"],
-            "score": chunk["score"],
-            "excerpt": extract_relevant_excerpt(chunk["text"], search_query, answer),
-        }
-        for chunk in reranked
-    ]
-    yield {"type": "done", "answer": answer, "sources": sources}
+    yield {"type": "done", "answer": answer, "sources": _build_sources(reranked, search_query, answer)}

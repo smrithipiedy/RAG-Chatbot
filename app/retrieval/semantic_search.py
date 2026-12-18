@@ -38,14 +38,16 @@ def _select_diverse_chunks(
         "text": (".txt",),
     }
 
+    query_lower = query.lower()
+    llm_active = is_llm_configured()
     is_broad_summary = any(
-        w in query.lower() for w in ("summarize", "summary", "overview", "uploaded documents")
+        w in query_lower for w in ("summarize", "summary", "overview", "uploaded documents")
     )
 
     def _is_relevant_chunk(chunk: Dict, score: float) -> bool:
         # When the LLM is active, use a wider recall threshold (0.36) so messy/paraphrased
         # queries still reach the LLM, which strictly enforces document-only grounding.
-        if is_llm_configured():
+        if llm_active:
             if is_broad_summary:
                 return True
             if score >= min(min_score, 0.36):
@@ -127,14 +129,14 @@ def retrieve_relevant_chunks(
     if not query.strip():
         return []
 
-    query_vector = generate_embeddings([query], is_query=True)
-
     if vector_store.index is None and not vector_store.load():
         return []
 
     total_chunks = vector_store.index.ntotal if vector_store.index is not None else 0
     if total_chunks == 0:
         return []
+
+    query_vector = generate_embeddings([query], is_query=True)
 
     matches = vector_store.search(query_vector, top_k=total_chunks)
     is_summary_query = any(w in query.lower() for w in ("summarize", "summary", "overview"))

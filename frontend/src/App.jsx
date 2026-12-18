@@ -3,7 +3,6 @@ import {
   askQuestionStream,
   deleteDocumentsBatch,
   fetchDocuments,
-  fetchHealth,
   triggerReindex,
   uploadDocuments,
 } from "./api/ragClient";
@@ -20,6 +19,7 @@ export default function App() {
   const [isAsking, setIsAsking] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [isReindexing, setIsReindexing] = useState(false);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [toast, setToast] = useState(null);
 
   const showToast = useCallback((text, type = "info") => {
@@ -31,9 +31,8 @@ export default function App() {
 
   const refreshData = useCallback(async () => {
     try {
-      await fetchHealth();
-      setIsOnline(true);
       const docsRes = await fetchDocuments();
+      setIsOnline(true);
       setDocuments(docsRes.documents || []);
       setIsIndexingBg(Boolean(docsRes.is_indexing));
     } catch {
@@ -51,12 +50,9 @@ export default function App() {
     setIsUploading(true);
     try {
       const res = await uploadDocuments(fileList);
-      setIsIndexingBg(true);
-      await refreshData();
-      showToast(
-        `Uploaded ${res.uploaded.length} file(s). Indexing...`,
-        "success"
-      );
+      setDocuments(res.documents || []);
+      setIsIndexingBg(false);
+      showToast(`Indexed ${res.uploaded.length} file(s).`, "success");
     } catch (err) {
       await refreshData();
       showToast(err.message || "Failed to upload files.", "error");
@@ -168,11 +164,23 @@ export default function App() {
       )}
 
       <div className={`workspace-shell ${selectedCitation ? "with-inspector" : ""}`}>
+        {(isSidebarOpen || selectedCitation) && (
+          <div
+            className="mobile-backdrop"
+            onClick={() => {
+              setIsSidebarOpen(false);
+              setSelectedCitation(null);
+            }}
+          />
+        )}
+
         <DocumentBinder
           isOnline={isOnline}
           documents={documents}
           isUploading={isUploading}
           isReindexing={isReindexing}
+          isMobileOpen={isSidebarOpen}
+          onCloseMobile={() => setIsSidebarOpen(false)}
           onUploadFiles={handleUploadFiles}
           onDeleteDocumentsBatch={handleDeleteDocumentsBatch}
           onReindex={handleReindex}
@@ -182,7 +190,9 @@ export default function App() {
           messages={messages}
           isAsking={isAsking}
           isUploading={isUploading}
+          docCount={documents.length}
           selectedCitation={selectedCitation}
+          onOpenSidebar={() => setIsSidebarOpen(true)}
           onSendQuestion={handleSendQuestion}
           onUploadFiles={handleUploadFiles}
           onClearChat={handleClearChat}

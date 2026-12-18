@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { getDocumentUrl } from "../api/ragClient";
-import { ExternalLinkIcon, NotebookLogoIcon, RefreshIcon, TrashIcon, UploadIcon } from "./Icons";
+import { CloseIcon, ExternalLinkIcon, NotebookLogoIcon, RefreshIcon, TrashIcon, UploadIcon } from "./Icons";
 
 const FILE_LABELS = {
   ".pdf": "PDF",
@@ -15,6 +15,8 @@ export default function DocumentBinder({
   documents,
   isUploading,
   isReindexing,
+  isMobileOpen,
+  onCloseMobile,
   onUploadFiles,
   onDeleteDocumentsBatch,
   onReindex,
@@ -56,19 +58,27 @@ export default function DocumentBinder({
   };
 
   return (
-    <aside className="sidebar-panel">
+    <aside className={`sidebar-panel ${isMobileOpen ? "mobile-open" : ""}`}>
       <div className="sidebar-header">
         <div className="brand-row">
           <span className="brand-icon">
             <NotebookLogoIcon />
           </span>
-          <div>
+          <div className="brand-info">
             <h1 className="brand-title">RAGVerse</h1>
             <div className="status-line">
               <span className={`status-dot ${isOnline ? "online" : "offline"}`} />
               <span>{isOnline ? "Connected" : "Backend Offline"}</span>
             </div>
           </div>
+          <button
+            type="button"
+            className="mobile-close-btn"
+            aria-label="Close sidebar"
+            onClick={onCloseMobile}
+          >
+            <CloseIcon />
+          </button>
         </div>
       </div>
 

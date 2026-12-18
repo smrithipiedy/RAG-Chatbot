@@ -36,13 +36,16 @@ def correct_spelling(question: str, vocabulary: Set[str]) -> str:
     if not vocabulary:
         return question
 
-    vocab_list = sorted(vocabulary)
+    vocab_list: Optional[List[str]] = None
 
     def _replace_word(match: re.Match) -> str:
+        nonlocal vocab_list
         word = match.group(0)
         lower = word.lower()
         if len(lower) < 5 or lower in COMMON_WORDS or lower in vocabulary:
             return word
+        if vocab_list is None:
+            vocab_list = sorted(vocabulary)
         matches = difflib.get_close_matches(lower, vocab_list, n=1, cutoff=0.82)
         return matches[0] if matches else word
 

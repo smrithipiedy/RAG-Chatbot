@@ -50,9 +50,11 @@ def chunk_text(
             for prev, prev_len in zip(reversed(current_sentences), reversed(current_lengths)):
                 if overlap_words + prev_len > chunk_overlap and overlap_sentences:
                     break
-                overlap_sentences.insert(0, prev)
-                overlap_lengths.insert(0, prev_len)
+                overlap_sentences.append(prev)
+                overlap_lengths.append(prev_len)
                 overlap_words += prev_len
+            overlap_sentences.reverse()
+            overlap_lengths.reverse()
 
             current_sentences = overlap_sentences
             current_lengths = overlap_lengths

@@ -1,7 +1,24 @@
 const API_BASE = (import.meta.env.VITE_API_BASE || "/api").replace(/\/$/, "");
+const SESSION_STORAGE_KEY = "ragverse_session_id";
+
+function getSessionId() {
+  let id = localStorage.getItem(SESSION_STORAGE_KEY);
+  if (!id) {
+    id =
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `sess_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(SESSION_STORAGE_KEY, id);
+  }
+  return id;
+}
 
 async function request(path, options = {}) {
-  const res = await fetch(`${API_BASE}${path}`, options);
+  const headers = {
+    "X-Session-Id": getSessionId(),
+    ...(options.headers || {}),
+  };
+  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
   const contentType = res.headers.get("content-type") || "";
   const data = contentType.includes("application/json")
     ? await res.json()
@@ -49,13 +66,17 @@ export function deleteDocumentsBatch(filenames) {
 }
 
 export function getDocumentUrl(filename) {
-  return `${API_BASE}/documents/${encodeURIComponent(filename)}/file`;
+  const sid = encodeURIComponent(getSessionId());
+  return `${API_BASE}/documents/${encodeURIComponent(filename)}/file?session_id=${sid}`;
 }
 
 export async function askQuestionStream(question, { onToken, onDone }) {
   const res = await fetch(`${API_BASE}/ask/stream`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "X-Session-Id": getSessionId(),
+    },
     body: JSON.stringify({ question }),
   });
   if (!res.ok || !res.body) {

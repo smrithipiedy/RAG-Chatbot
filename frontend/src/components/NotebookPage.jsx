@@ -1,12 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { parseAnswerBlocks, parseInlineTokens } from "../utils/formatAnswer";
-import { CheckIcon, CopyIcon, MenuIcon, PaperclipIcon, SendIcon, UploadIcon } from "./Icons";
+import {
+  CheckIcon,
+  CopyIcon,
+  MenuIcon,
+  NotebookLogoIcon,
+  PaperclipIcon,
+  PlusIcon,
+  SendIcon,
+  SidebarToggleIcon,
+} from "./Icons";
 
 const STARTER_PROMPTS = [
-  "Summarize the uploaded documents",
-  "What are the key takeaways?",
-  "List the important dates or numbers",
-  "What rules or guidelines are mentioned?",
+  { tag: "Summary", text: "Summarize the uploaded documents" },
+  { tag: "Insights", text: "What are the key takeaways?" },
+  { tag: "Metrics", text: "List the important dates or numbers" },
+  { tag: "Guidelines", text: "What rules or guidelines are mentioned?" },
 ];
 
 const NO_CONTEXT_PREFIX =
@@ -50,8 +59,11 @@ export default function NotebookPage({
   messages,
   isAsking,
   isUploading,
+  isOnline,
   docCount,
   selectedCitation,
+  isSidebarCollapsed,
+  onToggleSidebar,
   onOpenSidebar,
   onSendQuestion,
   onUploadFiles,
@@ -62,15 +74,26 @@ export default function NotebookPage({
   const [copiedIndex, setCopiedIndex] = useState(null);
   const threadEndRef = useRef(null);
   const attachInputRef = useRef(null);
+  const textareaRef = useRef(null);
 
   useEffect(() => {
     threadEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isAsking]);
 
+  const handleInputChange = (e) => {
+    setInput(e.target.value);
+    const el = e.target;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  };
+
   const submit = (text) => {
     const trimmed = text.trim();
     if (!trimmed || isAsking) return;
     setInput("");
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "auto";
+    }
     onSendQuestion(trimmed);
   };
 
@@ -94,22 +117,41 @@ export default function NotebookPage({
   return (
     <main className="chat-main">
       <header className="chat-topbar">
-        <button
-          type="button"
-          className="mobile-menu-btn"
-          aria-label="Open Knowledge Base"
-          onClick={onOpenSidebar}
-        >
-          <MenuIcon />
-          <span>Docs ({docCount})</span>
-        </button>
+        <div className="topbar-left">
+          <button
+            type="button"
+            className="desktop-sidebar-btn"
+            aria-label={isSidebarCollapsed ? "Show Knowledge Base" : "Hide Knowledge Base"}
+            title={isSidebarCollapsed ? "Show Knowledge Base" : "Hide Knowledge Base"}
+            onClick={onToggleSidebar}
+          >
+            <SidebarToggleIcon />
+          </button>
+          <button
+            type="button"
+            className="mobile-menu-btn"
+            aria-label="Open Knowledge Base"
+            onClick={onOpenSidebar}
+          >
+            <MenuIcon />
+            <span>Docs ({docCount})</span>
+          </button>
+          <div className="topbar-session-pill">
+            <span className={`session-pill-dot ${isOnline ? "online" : "offline"}`} />
+            <span>
+              {docCount > 0
+                ? `${docCount} ${docCount === 1 ? "doc" : "docs"} indexed`
+                : "Private session"}
+            </span>
+          </div>
+        </div>
         <button
           type="button"
           className="new-chat-btn"
           onClick={onClearChat}
           disabled={messages.length === 0 && !isAsking}
         >
-          <UploadIcon />
+          <PlusIcon />
           <span>New Chat</span>
         </button>
       </header>
@@ -118,19 +160,28 @@ export default function NotebookPage({
         <div className="chat-column">
           {messages.length === 0 && !isAsking ? (
             <section className="welcome-stage">
+              <div className="welcome-emblem">
+                <NotebookLogoIcon />
+              </div>
               <h2 className="welcome-title">How can I help with your documents?</h2>
               <p className="welcome-subtitle">
-                Ask a question below or start with one of these prompts.
+                {docCount > 0
+                  ? `${docCount} ${docCount === 1 ? "document" : "documents"} ready in your private session.`
+                  : "Upload PDF, DOCX, TXT, or Excel files to start asking questions."}
               </p>
               <div className="starter-grid">
-                {STARTER_PROMPTS.map((text) => (
+                {STARTER_PROMPTS.map((item) => (
                   <button
-                    key={text}
+                    key={item.text}
                     type="button"
                     className="starter-pill"
-                    onClick={() => submit(text)}
+                    onClick={() => submit(item.text)}
                   >
-                    {text}
+                    <div className="starter-copy">
+                      <span className="starter-tag">{item.tag}</span>
+                      <span className="starter-text">{item.text}</span>
+                    </div>
+                    <span className="starter-arrow" aria-hidden="true">→</span>
                   </button>
                 ))}
               </div>
@@ -155,6 +206,12 @@ export default function NotebookPage({
 
                 return (
                   <article key={idx} className="assistant-entry">
+                    <div className="assistant-header">
+                      <span className="assistant-avatar">
+                        <NotebookLogoIcon />
+                      </span>
+                      <span className="assistant-name">RAGVerse</span>
+                    </div>
                     <div className="entry-body">
                       {blocks.map((block, bIdx) => {
                         if (block.type === "title") {
@@ -245,7 +302,8 @@ export default function NotebookPage({
                                 className={`citation-chip ${isSelected ? "active" : ""}`}
                                 onClick={() => onSelectCitation(src)}
                               >
-                                <span>{src.source}</span>
+                                <span className="cit-index">{sIdx + 1}</span>
+                                <span className="cit-name">{src.source}</span>
                                 <span className="cit-chunk">
                                   · Chunk {src.chunk_index}
                                 </span>
@@ -270,7 +328,10 @@ export default function NotebookPage({
 
               {isAsking && (
                 <div className="assistant-entry">
-                  <div className="loading-label">Searching documents...</div>
+                  <div className="loading-label">
+                    <span className="loading-pulse" />
+                    <span>Searching documents...</span>
+                  </div>
                   <div className="skeleton-line wide" />
                   <div className="skeleton-line medium" />
                 </div>
@@ -285,35 +346,39 @@ export default function NotebookPage({
       <footer className="composer-wrap">
         <div className="composer-box">
           <textarea
+            ref={textareaRef}
             rows={1}
             className="composer-input"
             placeholder="Message RAGVerse..."
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={handleInputChange}
             onKeyDown={handleKeyDown}
           />
           <div className="composer-actions">
-            <input
-              ref={attachInputRef}
-              type="file"
-              multiple
-              accept=".pdf,.docx,.txt,.xlsx,.xls"
-              className="sr-only"
-              onChange={(e) => {
-                if (e.target.files?.length) onUploadFiles(e.target.files);
-                e.target.value = "";
-              }}
-            />
-            <button
-              type="button"
-              className="attach-btn"
-              title="Attach documents"
-              aria-label="Attach documents"
-              disabled={isUploading}
-              onClick={() => attachInputRef.current?.click()}
-            >
-              <PaperclipIcon />
-            </button>
+            <div className="composer-left-actions">
+              <input
+                ref={attachInputRef}
+                type="file"
+                multiple
+                accept=".pdf,.docx,.txt,.xlsx,.xls"
+                className="sr-only"
+                onChange={(e) => {
+                  if (e.target.files?.length) onUploadFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+              <button
+                type="button"
+                className="attach-btn"
+                title="Attach documents"
+                aria-label="Attach documents"
+                disabled={isUploading}
+                onClick={() => attachInputRef.current?.click()}
+              >
+                <PaperclipIcon />
+              </button>
+              <span className="composer-hint">Enter to send · Shift+Enter for new line</span>
+            </div>
             <button
               type="button"
               className="send-btn"

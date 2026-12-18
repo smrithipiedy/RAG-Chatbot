@@ -20,6 +20,7 @@ export default function App() {
   const [isUploading, setIsUploading] = useState(false);
   const [isReindexing, setIsReindexing] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [toast, setToast] = useState(null);
 
   const showToast = useCallback((text, type = "info") => {
@@ -163,7 +164,11 @@ export default function App() {
         </div>
       )}
 
-      <div className={`workspace-shell ${selectedCitation ? "with-inspector" : ""}`}>
+      <div
+        className={`workspace-shell ${selectedCitation ? "with-inspector" : ""} ${
+          isSidebarCollapsed ? "sidebar-collapsed" : ""
+        }`}
+      >
         {(isSidebarOpen || selectedCitation) && (
           <div
             className="mobile-backdrop"
@@ -190,8 +195,11 @@ export default function App() {
           messages={messages}
           isAsking={isAsking}
           isUploading={isUploading}
+          isOnline={isOnline}
           docCount={documents.length}
           selectedCitation={selectedCitation}
+          isSidebarCollapsed={isSidebarCollapsed}
+          onToggleSidebar={() => setIsSidebarCollapsed((prev) => !prev)}
           onOpenSidebar={() => setIsSidebarOpen(true)}
           onSendQuestion={handleSendQuestion}
           onUploadFiles={handleUploadFiles}

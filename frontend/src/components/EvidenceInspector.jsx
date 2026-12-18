@@ -70,6 +70,16 @@ export default function EvidenceInspector({ citation, onClose }) {
             style={{ width: `${matchPercent}%` }}
           />
         </div>
+
+        <a
+          className="inspector-open-btn"
+          href={getDocumentUrl(citation.source)}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <span>Open source document</span>
+          <ExternalLinkIcon />
+        </a>
       </div>
 
       <div className="quote-card">

@@ -1,6 +1,14 @@
 import { useRef, useState } from "react";
 import { getDocumentUrl } from "../api/ragClient";
-import { CloseIcon, ExternalLinkIcon, NotebookLogoIcon, RefreshIcon, TrashIcon, UploadIcon } from "./Icons";
+import {
+  CloseIcon,
+  ExternalLinkIcon,
+  NotebookLogoIcon,
+  RefreshIcon,
+  SearchIcon,
+  TrashIcon,
+  UploadIcon,
+} from "./Icons";
 
 const FILE_LABELS = {
   ".pdf": "PDF",
@@ -23,7 +31,13 @@ export default function DocumentBinder({
 }) {
   const [isDragging, setIsDragging] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState([]);
+  const [filterText, setFilterText] = useState("");
   const fileInputRef = useRef(null);
+
+  const query = filterText.trim().toLowerCase();
+  const filteredDocs = query
+    ? documents.filter((d) => d.filename.toLowerCase().includes(query))
+    : documents;
 
   const visibleSelected = selectedFiles.filter((name) =>
     documents.some((d) => d.filename === name)
@@ -130,6 +144,19 @@ export default function DocumentBinder({
           )}
         </div>
 
+        {documents.length > 2 && (
+          <div className="sidebar-search">
+            <SearchIcon />
+            <input
+              type="search"
+              className="sidebar-search-input"
+              placeholder="Filter documents..."
+              value={filterText}
+              onChange={(e) => setFilterText(e.target.value)}
+            />
+          </div>
+        )}
+
         {visibleSelected.length > 0 && (
           <div className="bulk-action-bar">
             <span>{visibleSelected.length} selected</span>
@@ -149,9 +176,14 @@ export default function DocumentBinder({
             <div className="empty-vault-note">
               No documents indexed yet. Upload PDF, DOCX, TXT, or Excel files above.
             </div>
+          ) : filteredDocs.length === 0 ? (
+            <div className="empty-vault-note">
+              No documents match &ldquo;{filterText}&rdquo;.
+            </div>
           ) : (
-            documents.map((doc) => {
+            filteredDocs.map((doc) => {
               const label = FILE_LABELS[doc.file_type] || "FILE";
+              const typeClass = `type-${label.toLowerCase()}`;
               const isChecked = visibleSelected.includes(doc.filename);
               return (
                 <div
@@ -167,7 +199,7 @@ export default function DocumentBinder({
                   />
                   <div className="doc-card-body">
                     <div className="doc-top-meta">
-                      <span className="doc-type-tag">{label}</span>
+                      <span className={`doc-type-tag ${typeClass}`}>{label}</span>
                       <span className="doc-chunks">
                         {doc.chunk_count === 0
                           ? "Indexing..."

@@ -3,14 +3,15 @@ FastAPI Routes module.
 Exposes simple REST endpoints for ingesting documents, asking questions, and viewing history.
 """
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Dict, List, Optional
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
-from app.chatbot.response_generator import answer_question
+from app.chatbot.response_generator import answer_question, stream_answer_question
 from app.config import DATA_DIR
 from app.database.db import list_indexed_documents, save_indexed_documents
 from app.ingestion.chunker import create_chunks_from_dataframe, create_chunks_from_records
@@ -124,6 +125,23 @@ def ask_question(payload: QuestionRequest):
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
+@router.post("/ask/stream")
+def ask_question_stream(payload: QuestionRequest):
+    """Stream answer tokens via Server-Sent Events (SSE) for instant UI responsiveness."""
+    def event_generator():
+        try:
+            for event in stream_answer_question(
+                payload.question,
+                vector_store=vector_store,
+                chat_history=payload.history,
+            ):
+                yield f"data: {json.dumps(event)}\n\n"
+        except Exception as exc:
+            yield f"data: {json.dumps({'type': 'error', 'detail': str(exc)})}\n\n"
+
+    return StreamingResponse(event_generator(), media_type="text/event-stream")
+
+
 @router.get("/documents")
 def get_documents():
     """List all indexed documents stored in SQLite along with indexing status."""
@@ -189,13 +207,12 @@ def _index_uploaded_files(file_paths: List[Path]) -> None:
         with ThreadPoolExecutor(max_workers=min(4, len(file_paths))) as pool:
             records = [r for r in pool.map(_extract_record, file_paths) if r is not None]
 
-        # Index in small file batches so chunk counts appear progressively and never disappear
-        for record in records:
-            new_chunks = create_chunks_from_records([record])
+        # Batch all chunks into a single length-sorted embedding call and single disk write
+        if records:
+            new_chunks = create_chunks_from_records(records)
             if new_chunks:
                 new_embeddings = generate_embeddings([c["text"] for c in new_chunks])
                 vector_store.add_chunks(new_chunks, new_embeddings)
-            _sync_sqlite_documents_from_chunks(pending_paths=file_paths)
     finally:
         _indexing_state["is_indexing"] = False
         _sync_sqlite_documents_from_chunks()

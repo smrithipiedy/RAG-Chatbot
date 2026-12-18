@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  askQuestion,
+  askQuestionStream,
   deleteDocumentsBatch,
   fetchDocuments,
   fetchHealth,
@@ -101,25 +101,54 @@ export default function App() {
   };
 
   const handleSendQuestion = async (question) => {
-    setMessages((prev) => [...prev, { role: "user", content: question }]);
+    setMessages((prev) => [
+      ...prev,
+      { role: "user", content: question },
+      { role: "assistant", content: "", sources: [] },
+    ]);
     setIsAsking(true);
 
     try {
-      const res = await askQuestion(question);
-      const sources = res.sources || [];
-      setMessages((prev) => [
-        ...prev,
-        { role: "assistant", content: res.answer, sources },
-      ]);
-    } catch (err) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "assistant",
-          content: `Could not reach the backend: ${err.message}`,
-          sources: [],
+      await askQuestionStream(question, {
+        onToken: (token) => {
+          setIsAsking(false);
+          setMessages((prev) => {
+            const next = [...prev];
+            const last = next[next.length - 1];
+            if (last?.role === "assistant") {
+              next[next.length - 1] = { ...last, content: last.content + token };
+            }
+            return next;
+          });
         },
-      ]);
+        onDone: (evt) => {
+          setMessages((prev) => {
+            const next = [...prev];
+            const last = next[next.length - 1];
+            if (last?.role === "assistant") {
+              next[next.length - 1] = {
+                ...last,
+                content: evt.answer,
+                sources: evt.sources || [],
+              };
+            }
+            return next;
+          });
+        },
+      });
+    } catch (err) {
+      setMessages((prev) => {
+        const next = [...prev];
+        const last = next[next.length - 1];
+        if (last?.role === "assistant") {
+          next[next.length - 1] = {
+            ...last,
+            content: `Could not reach the backend: ${err.message}`,
+            sources: [],
+          };
+        }
+        return next;
+      });
     } finally {
       setIsAsking(false);
     }

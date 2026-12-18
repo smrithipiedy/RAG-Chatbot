@@ -43,11 +43,12 @@ def _select_diverse_chunks(
     )
 
     def _is_relevant_chunk(chunk: Dict, score: float) -> bool:
-        # When the LLM is active, rely on semantic similarity, file-type/title match, and let the LLM judge relevance
+        # When the LLM is active, use a wider recall threshold (0.36) so messy/paraphrased
+        # queries still reach the LLM, which strictly enforces document-only grounding.
         if is_llm_configured():
             if is_broad_summary:
                 return True
-            if score >= min_score:
+            if score >= min(min_score, 0.36):
                 return True
             source_lower = chunk["source"].lower()
             source_words = normalize_words(source_lower)

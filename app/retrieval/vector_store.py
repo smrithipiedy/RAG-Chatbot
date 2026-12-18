@@ -4,8 +4,9 @@ Stores and searches document chunk embeddings using FAISS.
 """
 
 import pickle
+import re
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 import faiss
 import numpy as np
 
@@ -24,6 +25,16 @@ class VectorStore:
         self.chunks_path = Path(chunks_path)
         self.index = None
         self.chunks: List[Dict] = []
+        self._vocab: Optional[Set[str]] = None
+
+    def get_vocabulary(self) -> Set[str]:
+        """Return cached word vocabulary (length >= 4) for fast typo correction."""
+        if self._vocab is None:
+            vocab: Set[str] = set()
+            for chunk in self.chunks:
+                vocab.update(re.findall(r"\b[a-zA-Z]{4,}\b", chunk.get("text", "").lower()))
+            self._vocab = vocab
+        return self._vocab
 
     def build_and_save(self, chunks: List[Dict], embeddings: np.ndarray) -> None:
         """Create a new FAISS index from embeddings and save both index and chunks."""
@@ -35,6 +46,7 @@ class VectorStore:
         self.index = faiss.IndexFlatIP(dimension)
         self.index.add(embeddings)
         self.chunks = chunks
+        self._vocab = None
 
         self.index_path.parent.mkdir(parents=True, exist_ok=True)
         faiss.write_index(self.index, str(self.index_path))
@@ -49,12 +61,14 @@ class VectorStore:
         self.index = faiss.read_index(str(self.index_path))
         with open(self.chunks_path, "rb") as f:
             self.chunks = pickle.load(f)
+        self._vocab = None
         return True
 
     def clear(self) -> None:
         """Clear the in-memory index and remove persisted index files if present."""
         self.index = None
         self.chunks = []
+        self._vocab = None
         if self.index_path.exists():
             self.index_path.unlink()
         if self.chunks_path.exists():
@@ -76,6 +90,7 @@ class VectorStore:
             return
         self.index.add(new_embeddings)
         self.chunks.extend(new_chunks)
+        self._vocab = None
         self._save()
 
     def remove_source(self, source_name: str) -> None:

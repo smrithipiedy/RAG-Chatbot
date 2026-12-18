@@ -1,4 +1,4 @@
-const API_BASE = "/api";
+const API_BASE = (import.meta.env.VITE_API_BASE || "/api").replace(/\/$/, "");
 
 async function request(path, options = {}) {
   const res = await fetch(`${API_BASE}${path}`, options);
@@ -52,10 +52,41 @@ export function getDocumentUrl(filename) {
   return `${API_BASE}/documents/${encodeURIComponent(filename)}/file`;
 }
 
-export function askQuestion(question) {
-  return request("/ask", {
+export async function askQuestionStream(question, { onToken, onDone }) {
+  const res = await fetch(`${API_BASE}/ask/stream`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ question }),
   });
+  if (!res.ok || !res.body) {
+    throw new Error(`Request failed (${res.status})`);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    const lines = buffer.split("\n\n");
+    buffer = lines.pop() || "";
+
+    for (const block of lines) {
+      const dataLine = block
+        .split("\n")
+        .find((l) => l.startsWith("data: "));
+      if (!dataLine) continue;
+      const evt = JSON.parse(dataLine.slice(6));
+      if (evt.type === "token") {
+        onToken?.(evt.text);
+      } else if (evt.type === "done") {
+        onDone?.(evt);
+      } else if (evt.type === "error") {
+        throw new Error(evt.detail || "Streaming error");
+      }
+    }
+  }
 }

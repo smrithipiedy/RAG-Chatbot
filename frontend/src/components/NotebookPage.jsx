@@ -136,6 +136,7 @@ export default function NotebookPage({
                     </div>
                   );
                 }
+                if (!msg.content) return null;
 
                 const isRefusal = msg.content.startsWith(NO_CONTEXT_PREFIX);
                 const blocks = parseAnswerBlocks(msg.content);

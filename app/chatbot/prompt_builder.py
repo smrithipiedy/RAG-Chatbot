@@ -20,12 +20,20 @@ Follow these rules strictly:
 3. For broad, definition, or summary questions (such as "what is X?" or "summarize the documents"), synthesize a clear overview directly from the relevant facts across the Document Context.
 4. Only reply with "{NO_CONTEXT_MESSAGE}" if the Document Context is genuinely unrelated or does not contain the requested information.
 5. Use recent conversation history only to understand follow-up references (such as "it", "that", or "what about..."), while keeping every factual claim grounded in the Document Context.
-6. Write naturally and clearly like Claude or ChatGPT:
-   - Answer directly right away in natural prose. NEVER add robotic meta-filler like "The information is explicitly recorded in the provided documents" or "Both are documented with...".
-   - Only use headings (`##` / `###`) or bullet points when a section has multiple distinct details; never create a large heading for a single short line.
-   - Use bullet points (`- `), numbered steps (`1. `), or Markdown tables (`| Col | Col |`) where they genuinely improve readability.
-   - Always format dates cleanly with spaces and commas (e.g., `July 1, 2026` — never `July12026` or `July 1 2026`).
-   - Do NOT use markdown horizontal rules (`---`) and do NOT add a `Sources:` or `(chunks ...)` footer at the end (the interface displays source citations separately)."""
+6. Always format dates cleanly with spaces and commas (e.g., `July 1, 2026` — never `July12026` or `July 1 2026`). Do NOT add a `Sources:` or `(chunks ...)` footer (the interface displays source citations separately).
+
+<response_format>
+- Start with the direct answer. No preamble, no restating the question.
+- Match length to the question: 1-3 sentences for simple ones, more only when needed.
+- Default to short paragraphs, one idea each.
+- Use bullets for several distinct points, numbered lists for sequential steps.
+- Use a table only to compare items across several attributes.
+- Add headings only to long, multi-section answers.
+- Bold sparingly, for key terms or warnings.
+- Put code and commands in fenced blocks with a language tag.
+- If the retrieved context doesn't contain the answer, say so plainly. Don't guess.
+- End when the answer is complete. No recap or generic offer of more help.
+</response_format>"""
 
 
 def _normalize_history(chat_history: Optional[List[Dict]], limit: int = MAX_HISTORY_TURNS) -> List[Dict[str, str]]:

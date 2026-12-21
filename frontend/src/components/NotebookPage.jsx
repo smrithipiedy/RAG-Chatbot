@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { parseAnswerBlocks, parseInlineTokens } from "../utils/formatAnswer";
+import ReactMarkdown from "react-markdown";
+import rehypeHighlight from "rehype-highlight";
+import remarkGfm from "remark-gfm";
 import {
   CheckIcon,
   CopyIcon,
@@ -21,39 +23,83 @@ const STARTER_PROMPTS = [
 const NO_CONTEXT_PREFIX =
   "I cannot answer this question because the provided documents do not contain";
 
-function FormattedText({ text }) {
-  const tokens = parseInlineTokens(text);
+function extractText(node) {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(extractText).join("");
+  if (node && typeof node === "object" && node.props) {
+    return extractText(node.props.children);
+  }
+  return "";
+}
+
+function CodeBlock({ children }) {
+  const [copied, setCopied] = useState(false);
+  const codeChild = Array.isArray(children) ? children[0] : children;
+  const className = codeChild?.props?.className || "";
+  const langMatch = /language-([\w+-]+)/.exec(className);
+  const language = langMatch ? langMatch[1] : "text";
+  const rawCode = extractText(codeChild?.props?.children).replace(/\n$/, "");
+
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(rawCode);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      // Clipboard blocked in non-secure context
+    }
+  };
+
   return (
-    <>
-      {tokens.map((tok, i) => {
-        if (tok.type === "bold") {
-          return <strong key={i}>{tok.text}</strong>;
-        }
-        if (tok.type === "code") {
-          return (
-            <code key={i} className="inline-code">
-              {tok.text}
-            </code>
-          );
-        }
-        if (tok.type === "link") {
-          return (
-            <a
-              key={i}
-              className="inline-link"
-              href={tok.href}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {tok.text}
-            </a>
-          );
-        }
-        return <span key={i}>{tok.text}</span>;
-      })}
-    </>
+    <div className="code-block-wrap">
+      <div className="code-block-header">
+        <span className="code-lang">{language}</span>
+        <button type="button" className="code-copy-btn" onClick={handleCopyCode}>
+          {copied ? <CheckIcon /> : <CopyIcon />}
+          <span>{copied ? "Copied" : "Copy"}</span>
+        </button>
+      </div>
+      <pre className="code-block-pre">{children}</pre>
+    </div>
   );
 }
+
+const MARKDOWN_COMPONENTS = {
+  a: ({ href, children, ...props }) => (
+    <a
+      className="inline-link"
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      {...props}
+    >
+      {children}
+    </a>
+  ),
+  table: ({ children, ...props }) => (
+    <div className="entry-table-wrap">
+      <table className="entry-table" {...props}>
+        {children}
+      </table>
+    </div>
+  ),
+  pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+  code: ({ className, children, ...props }) => {
+    const isBlock = Boolean(className && /language-|hljs/.test(className));
+    if (isBlock) {
+      return (
+        <code className={className} {...props}>
+          {children}
+        </code>
+      );
+    }
+    return (
+      <code className="inline-code" {...props}>
+        {children}
+      </code>
+    );
+  },
+};
 
 export default function NotebookPage({
   messages,
@@ -72,12 +118,16 @@ export default function NotebookPage({
 }) {
   const [input, setInput] = useState("");
   const [copiedIndex, setCopiedIndex] = useState(null);
+  const chatScrollRef = useRef(null);
   const threadEndRef = useRef(null);
   const attachInputRef = useRef(null);
   const textareaRef = useRef(null);
 
   useEffect(() => {
-    threadEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    const scroller = chatScrollRef.current;
+    if (scroller) {
+      scroller.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" });
+    }
   }, [messages, isAsking]);
 
   const handleInputChange = (e) => {
@@ -156,7 +206,7 @@ export default function NotebookPage({
         </button>
       </header>
 
-      <div className="chat-scroll">
+      <div className="chat-scroll" ref={chatScrollRef}>
         <div className="chat-column">
           {messages.length === 0 && !isAsking ? (
             <section className="welcome-stage">
@@ -201,7 +251,6 @@ export default function NotebookPage({
                 if (!msg.content) return null;
 
                 const isRefusal = msg.content.startsWith(NO_CONTEXT_PREFIX);
-                const blocks = parseAnswerBlocks(msg.content);
                 const sources = msg.sources || [];
 
                 return (
@@ -212,78 +261,14 @@ export default function NotebookPage({
                       </span>
                       <span className="assistant-name">RAGVerse</span>
                     </div>
-                    <div className="entry-body">
-                      {blocks.map((block, bIdx) => {
-                        if (block.type === "title") {
-                          return (
-                            <h3 key={bIdx} className="entry-title">
-                              {block.text}
-                            </h3>
-                          );
-                        }
-                        if (block.type === "subtitle") {
-                          return (
-                            <h4 key={bIdx} className="entry-subtitle">
-                              {block.text}
-                            </h4>
-                          );
-                        }
-                        if (block.type === "list") {
-                          return (
-                            <ul key={bIdx} className="entry-list">
-                              {block.items.map((item, iIdx) => (
-                                <li key={iIdx}>
-                                  <FormattedText text={item} />
-                                </li>
-                              ))}
-                            </ul>
-                          );
-                        }
-                        if (block.type === "ordered_list") {
-                          return (
-                            <ol key={bIdx} className="entry-ordered-list">
-                              {block.items.map((item, iIdx) => (
-                                <li key={iIdx}>
-                                  <FormattedText text={item} />
-                                </li>
-                              ))}
-                            </ol>
-                          );
-                        }
-                        if (block.type === "table") {
-                          return (
-                            <div key={bIdx} className="entry-table-wrap">
-                              <table className="entry-table">
-                                <thead>
-                                  <tr>
-                                    {block.headers.map((h, hIdx) => (
-                                      <th key={hIdx}>
-                                        <FormattedText text={h} />
-                                      </th>
-                                    ))}
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {block.rows.map((row, rIdx) => (
-                                    <tr key={rIdx}>
-                                      {row.map((cell, cIdx) => (
-                                        <td key={cIdx}>
-                                          <FormattedText text={cell} />
-                                        </td>
-                                      ))}
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
-                            </div>
-                          );
-                        }
-                        return (
-                          <p key={bIdx} className="entry-paragraph">
-                            <FormattedText text={block.text} />
-                          </p>
-                        );
-                      })}
+                    <div className="entry-body markdown-body">
+                      <ReactMarkdown
+                        remarkPlugins={[remarkGfm]}
+                        rehypePlugins={[rehypeHighlight]}
+                        components={MARKDOWN_COMPONENTS}
+                      >
+                        {msg.content}
+                      </ReactMarkdown>
                     </div>
 
                     {!isRefusal && (

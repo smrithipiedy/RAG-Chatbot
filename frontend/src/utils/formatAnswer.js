@@ -90,9 +90,15 @@ export function parseAnswerBlocks(answer) {
     flushTable();
 
     if (line.startsWith("- ") || line.startsWith("• ") || line.startsWith("* ")) {
+      const itemText = line.slice(2).trim();
+      if (/^\*\*[^*]+\*\*:?$/.test(itemText)) {
+        flushList();
+        blocks.push({ type: "subtitle", text: itemText.replace(/^\*\*|\*\*:?$/g, "").trim() });
+        continue;
+      }
       if (listType && listType !== "list") flushList();
       listType = "list";
-      listItems.push(line.slice(2).trim());
+      listItems.push(itemText);
       continue;
     }
 

@@ -14,6 +14,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
+from app.chatbot.llm import LLMRateLimitError
 from app.chatbot.response_generator import answer_question, stream_answer_question
 from app.config import DATA_DIR, DB_PATH
 from app.database.db import init_db, list_indexed_documents, save_indexed_documents
@@ -229,6 +230,8 @@ def ask_question(
             chat_history=payload.history,
             save_history=False,
         )
+    except LLMRateLimitError as exc:
+        return {"answer": str(exc), "sources": []}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
@@ -249,6 +252,8 @@ def ask_question_stream(
                 chat_history=payload.history,
             ):
                 yield f"data: {json.dumps(event)}\n\n"
+        except LLMRateLimitError as exc:
+            yield f"data: {json.dumps({'type': 'done', 'answer': str(exc), 'sources': []})}\n\n"
         except Exception as exc:
             yield f"data: {json.dumps({'type': 'error', 'detail': str(exc)})}\n\n"
 

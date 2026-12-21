@@ -138,9 +138,12 @@ export default function App() {
         const next = [...prev];
         const last = next[next.length - 1];
         if (last?.role === "assistant") {
+          const isNetworkError = err instanceof TypeError;
           next[next.length - 1] = {
             ...last,
-            content: `Could not reach the backend: ${err.message}`,
+            content: isNetworkError
+              ? "Could not reach the server. Please check your connection and try again."
+              : err.message,
             sources: [],
           };
         }

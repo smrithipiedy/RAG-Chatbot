@@ -3,6 +3,8 @@ Vector Database module.
 Stores and searches document chunk embeddings using FAISS.
 """
 
+import logging
+import os
 import pickle
 import re
 from pathlib import Path
@@ -11,6 +13,9 @@ import faiss
 import numpy as np
 
 from app.config import CHUNKS_STORE_PATH, FAISS_INDEX_PATH
+
+
+logger = logging.getLogger(__name__)
 
 
 class VectorStore:
@@ -48,19 +53,43 @@ class VectorStore:
         self.chunks = chunks
         self._vocab = None
 
+        self._save()
+
+    def _save(self) -> None:
+        """Write index and chunks atomically (temp file + rename) so a crash never leaves a partial file."""
         self.index_path.parent.mkdir(parents=True, exist_ok=True)
-        faiss.write_index(self.index, str(self.index_path))
-        with open(self.chunks_path, "wb") as f:
+        tmp_index = self.index_path.with_name(self.index_path.name + ".tmp")
+        tmp_chunks = self.chunks_path.with_name(self.chunks_path.name + ".tmp")
+        faiss.write_index(self.index, str(tmp_index))
+        with open(tmp_chunks, "wb") as f:
             pickle.dump(self.chunks, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_index, self.index_path)
+        os.replace(tmp_chunks, self.chunks_path)
 
     def load(self) -> bool:
         """Load the FAISS index and chunk metadata from disk. Returns True if successful."""
         if not self.index_path.exists() or not self.chunks_path.exists():
             return False
 
-        self.index = faiss.read_index(str(self.index_path))
-        with open(self.chunks_path, "rb") as f:
-            self.chunks = pickle.load(f)
+        try:
+            index = faiss.read_index(str(self.index_path))
+            with open(self.chunks_path, "rb") as f:
+                chunks = pickle.load(f)
+        except Exception as exc:  # corrupt/truncated files: treat as an empty store
+            logger.error("Corrupt vector store at %s (%s); discarding it.", self.index_path, exc)
+            self.index = None
+            self.chunks = []
+            self._vocab = None
+            for path in (self.index_path, self.chunks_path):
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+            return False
+        self.index = index
+        self.chunks = chunks
         self._vocab = None
         return True
 
@@ -73,13 +102,6 @@ class VectorStore:
             self.index_path.unlink()
         if self.chunks_path.exists():
             self.chunks_path.unlink()
-
-    def _save(self) -> None:
-        """Persist the current FAISS index and chunk list to disk."""
-        self.index_path.parent.mkdir(parents=True, exist_ok=True)
-        faiss.write_index(self.index, str(self.index_path))
-        with open(self.chunks_path, "wb") as f:
-            pickle.dump(self.chunks, f)
 
     def add_chunks(self, new_chunks: List[Dict], new_embeddings: np.ndarray) -> None:
         """Incrementally append chunks and embeddings without rebuilding existing vectors."""
